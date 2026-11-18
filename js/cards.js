@@ -82,11 +82,13 @@ const NETWORKS = {
  * @param {object} o.style      {colour, pattern}
  * @param {string} [o.attrs]    extra attributes (data-action etc.)
  * @param {string} [o.tag]      'button' (default) or 'div'
+ * @param {string} [o.extraClass] more classes (e.g. a card's place in a stack)
+ * @param {string} [o.extraStyle] more inline style (e.g. CSS variables)
  */
-export function cardHtml({ title, kicker, caption, amountHtml, footHtml = '', style, attrs = '', tag = 'button', negative = false, wallet = '' }) {
+export function cardHtml({ title, kicker, caption, amountHtml, footHtml = '', style, attrs = '', tag = 'button', negative = false, wallet = '', extraClass = '', extraStyle = '' }) {
   const brand = wallet ? cardBrand(wallet, style.logo) : { html: '', hideTitle: false };
   return `
-    <${tag} class="wcard pattern-${style.pattern} finish-${style.finish || 'grain'} ${isLight(style.colour) ? 'is-light' : ''} ${negative ? 'is-negative' : ''}" style="--card-bg:${background(style.colour)}" ${attrs}>
+    <${tag} class="wcard ${extraClass} pattern-${style.pattern} finish-${style.finish || 'grain'} ${isLight(style.colour) ? 'is-light' : ''} ${negative ? 'is-negative' : ''}" style="--card-bg:${background(style.colour)};${extraStyle}" ${attrs}>
       <span class="wcard-top"><span class="wcard-kicker">${esc(kicker)}</span><span class="wcard-right">${brand.hideTitle || style.hideName ? '' : `<span class="wcard-title">${esc(title)}</span>`}${brand.html}</span></span>
       ${CONTACTLESS}
       <span class="wcard-mid"><span class="wcard-caption">${esc(caption)}</span><span class="wcard-amount">${amountHtml}</span></span>

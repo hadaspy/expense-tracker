@@ -2,7 +2,7 @@
 // The API URL and key are stored only on this device (localStorage), never in these files.
 import {
   EMPTY_FILTERS, EXPENSE, FREQUENCY_NAMES, INCOME, RANGES, TRANSFER,
-  activeFilterCount, byCategory, cashFlow, categorySlots, dayLabel, filterTransactions, formatDateTime, formatMoney, splitNumber,
+  activeFilterCount, byCategory, cashFlow, categorySlots, compactNumber, niceMax, dayLabel, filterTransactions, formatDateTime, formatMoney, splitNumber,
   goalProgress, groupByCurrency, inMonth, isBaseWallet, isCustomCycle, monthInsights, monthLabel, monthPlan, monthTotals, netWorth,
   occurrences, periodBounds, periodOf, periodRange, prepareTransactions, rangeBounds, setPayCycle, spendingParts, summarize,
   timeAgo, toCsv, walletBalances, walletFlow,
@@ -10,7 +10,6 @@ import {
 import { openBalanceSheet } from './balance.js';
 import { openBudgetSheet } from './budgets.js';
 import { cardHtml, openCardSheet, parseCard } from './cards.js';
-import { walletLogo } from './logos.js';
 import { cashFlowChart, readout, segmentedBar } from './charts.js';
 import { demoData } from './demo.js';
 import { openEntrySheet } from './entry.js';
@@ -26,7 +25,7 @@ import { openWalletSheet } from './wallets.js';
 import { ICONS, autoCategoryColour, autoCategoryIcon, categoryColour, categoryIcon, categoryStyle, esc, highlight, icon, reducedMotion, setCategoryStyles } from './ui.js';
 
 const ADJUST_CATEGORY = 'Balance adjustment'; // same name as in the sheet script
-const APP_VERSION = '5.5.0';
+const APP_VERSION = '5.6.0';
 const KEYS = { settings: 'expense-tracker.settings', cache: 'expense-tracker.cache', appearance: 'expense-tracker.appearance', notify: 'expense-tracker.notifications', outbox: 'expense-tracker.outbox', name: 'expense-tracker.name' };
 const REFRESH_AFTER_MS = 60 * 1000; // refresh when reopening the app after a minute
 const TABS = ['home', 'wallets', 'budgets', 'reports', 'more'];
@@ -944,130 +943,6 @@ function flowStat(sign, label, html) {
     </div>`;
 }
 
-const carouselPos = { home: 0, worth: 0 }; // which card is centred in each strip (0 = the first); kept when the screen redraws
-
-/**
- * The wallet cards on Home: "All accounts" then every wallet, as an endless swipe (the strip holds a few
- * copies and jumps back to the middle one when you stop), with a dot for each card.
- */
-function walletCards() {
-  const { balances, baseBalances } = computed();
-  const wallets = state.data.wallets || [];
-  const worth = netWorth(baseBalances);
-  const specs = [{
-    title: 'All accounts',
-    kicker: `${wallets.length} wallet${wallets.length === 1 ? '' : 's'}`,
-    caption: 'Net worth',
-    amountHtml: bigMoney(worth.net),
-    footHtml: `<span class="foot-line">Assets ${esc(money(worth.assets))}</span><span class="foot-line">Debts ${esc(money(worth.debts))}</span>`,
-    style: { colour: 'midnight', pattern: 'glass', finish: 'matte' },
-    action: 'data-action="tab" data-tab="wallets"',
-    label: 'All accounts: open the wallet list',
-    negative: worth.net < 0,
-  }];
-  for (const w of wallets) {
-    const balance = balances.get(w.name) || 0;
-    const style = parseCard(w.card, w.type);
-    specs.push({
-      title: w.name,
-      kicker: w.type || 'Other',
-      caption: balance < 0 ? 'Owed' : 'Balance',
-      amountHtml: bigMoney(balance, w.currency || currency()),
-      footHtml: esc(style.label),
-      style,
-      action: `data-action="wallet" data-name="${esc(w.name)}"`,
-      wallet: w.name,
-      label: `${w.name}: ${moneyFor(w.name, balance)}`,
-      negative: balance < 0,
-    });
-  }
-  return carouselHtml('home', specs, 'Wallets');
-}
-
-/** A swipeable strip of cards (see walletCards) with a dot for each. `key` remembers where each strip was left. */
-function carouselHtml(key, specs, ariaLabel) {
-  const n = specs.length;
-  const pos = carouselPos[key] % n;
-  const copies = n < 2 ? 1 : n >= 5 ? 3 : 5; // few cards → more copies, so a long fling can't reach the end
-  const html = [];
-  for (let c = 0; c < copies; c++) {
-    const real = copies === 1 || c === Math.floor(copies / 2);
-    specs.forEach((spec, i) => {
-      html.push(cardHtml({
-        ...spec,
-        attrs: `${spec.action || ''} data-i="${i}" ${real ? `aria-label="${esc(spec.label)}"` : 'aria-hidden="true" tabindex="-1"'}`,
-      }));
-    });
-  }
-  const dots = n > 1
-    ? `<div class="dots" role="group" aria-label="Choose a card">${specs.map((spec, i) => `<button type="button" class="dot ${i === pos ? 'active' : ''}" data-action="dot" data-i="${i}" aria-label="Show ${esc(spec.title)}"></button>`).join('')}</div>`
-    : '';
-  return `
-    <section class="wcards-wrap" aria-label="${esc(ariaLabel)}">
-      <div class="wcards" data-key="${key}" data-n="${n}" data-copies="${copies}">${html.join('')}</div>
-      ${dots}
-    </section>`;
-}
-
-/** Where card 0 of the first copy would be centred (`base`) and the distance between two cards (`step`). */
-function carouselGeometry(strip) {
-  const [first, second] = strip.children;
-  return {
-    step: second ? second.offsetLeft - first.offsetLeft : first.offsetWidth,
-    base: first.offsetLeft - (strip.clientWidth - first.offsetWidth) / 2,
-  };
-}
-
-/** Starts the strip in the middle copy, tracks the centred card for the dots, and wraps around when scrolling stops. */
-function setupCarousel() {
-  const strip = app.querySelector('.wcards');
-  const n = Number(strip?.dataset.n);
-  if (!strip || n < 2) return;
-  const mid = Math.floor(Number(strip.dataset.copies) / 2);
-  const key = strip.dataset.key || 'home';
-  const dots = [...app.querySelectorAll('.dots .dot')];
-  const { step, base } = carouselGeometry(strip);
-  const go = (i) => { strip.scrollLeft = base + i * step; };
-  const index = () => Math.round((strip.scrollLeft - base) / step);
-  const wrap = (i) => ((i % n) + n) % n;
-
-  strip.style.scrollSnapType = 'none';
-  go(mid * n + wrap(carouselPos[key]));
-  requestAnimationFrame(() => { strip.style.scrollSnapType = ''; });
-
-  let timer = 0;
-  let touching = false;
-  const settle = () => {
-    if (touching) return;
-    const i = index();
-    const home = mid * n + wrap(i);
-    if (home === i) return;
-    strip.style.scrollSnapType = 'none'; // same picture, different copy: the jump is invisible
-    go(home);
-    requestAnimationFrame(() => { strip.style.scrollSnapType = ''; });
-  };
-  strip.addEventListener('scroll', () => {
-    carouselPos[key] = wrap(index());
-    dots.forEach((dot, k) => dot.classList.toggle('active', k === carouselPos[key]));
-    clearTimeout(timer);
-    timer = setTimeout(settle, 140);
-  }, { passive: true });
-  strip.addEventListener('touchstart', () => { touching = true; }, { passive: true });
-  strip.addEventListener('touchend', () => { touching = false; clearTimeout(timer); timer = setTimeout(settle, 220); }, { passive: true });
-}
-
-/** Tapping a dot scrolls to that card by the shortest way round. */
-function showCard(target) {
-  const strip = app.querySelector('.wcards');
-  const n = Number(strip?.dataset.n);
-  if (!strip || n < 2) return;
-  const { step, base } = carouselGeometry(strip);
-  const i = Math.round((strip.scrollLeft - base) / step);
-  const forward = (target - (((i % n) + n) % n) + n) % n;
-  const delta = forward > n / 2 ? forward - n : forward;
-  strip.scrollTo({ left: base + (i + delta) * step, behavior: reducedMotion() ? 'auto' : 'smooth' });
-}
-
 /** Budget circles at the top of Home: one ring per budget (or the biggest spending categories until you set budgets). */
 function budgetRings(plan, monthTxs) {
   const rings = plan.budgets.length
@@ -1253,13 +1128,82 @@ const goalsWithProgress = () => {
 
 // ---------- screens ----------
 
+const HIDE_KEY = 'expense-tracker.hide-amounts';
+state.hideAmounts = storage.get(HIDE_KEY) === true;
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Overview on Home: net cash flow for the chosen period, income (+, green) and spending (−, red) as pills. */
+function overviewCard(baseTxs, cycle) {
+  const last = state.overviewPeriod === 'last';
+  const d = last ? new Date(cycle.year, cycle.month - 1, 1) : new Date(cycle.year, cycle.month, 1);
+  const totals = monthTotals(inMonth(baseTxs, d.getFullYear(), d.getMonth()));
+  const hide = state.hideAmounts;
+  const show = (value) => (hide ? `${esc(currency())} ••••••` : listMoney(Math.abs(value)));
+  const net = totals.net;
+  return `
+    <section class="overview" aria-label="Overview">
+      <div class="overview-head">
+        <span class="overview-title">Overview</span>
+        <button class="icon-btn overview-eye" data-action="toggle-amounts" aria-pressed="${hide}" aria-label="${hide ? 'Show amounts' : 'Hide amounts'}">${hide ? ICONS.eyeOff : ICONS.eye}</button>
+        <label class="period-pill"><span class="sr-only">Period</span>
+          <select data-overview-period>
+            <option value="this" ${last ? '' : 'selected'}>This month</option>
+            <option value="last" ${last ? 'selected' : ''}>Last month</option>
+          </select>${ICONS.caret}</label>
+      </div>
+      <div class="overview-body">
+        <strong class="overview-net ${hide ? '' : net < 0 ? 'neg' : 'pos'}">${hide ? '' : net < 0 ? '−' : '+'}${show(net)}</strong>
+        <span class="muted small">Cash flow · ${esc(periodRange(d.getFullYear(), d.getMonth()))}</span>
+        <div class="flow-pills">
+          <span class="flow-pill pos" aria-label="Income ${esc(hide ? 'hidden' : money(totals.income))}"><span class="flow-pill-ico" aria-hidden="true">${ICONS.plus}</span>${show(totals.income)}</span>
+          <span class="flow-pill neg" aria-label="Spending ${esc(hide ? 'hidden' : money(totals.expense))}"><span class="flow-pill-ico" aria-hidden="true">${ICONS.minus}</span>${show(totals.expense)}</span>
+        </div>
+      </div>
+    </section>`;
+}
+
+/**
+ * Spending for the last 6 months as single columns on one axis. This month's column adds what's still
+ * scheduled before payday as a hatched cap, so you see where the month is heading.
+ */
+function spendChart(baseTxs, cycle, dueOut) {
+  const months = cashFlow(baseTxs, cycle.year, cycle.month, 6);
+  if (!months.some((m) => m.expense) && !dueOut) return '';
+  const max = niceMax(Math.max(1, ...months.map((m, i) => m.expense + (i === months.length - 1 ? dueOut : 0))));
+  const spent = months.filter((m) => m.expense > 0); // months without entries (before you started) don't count
+  const avg = spent.reduce((sum, m) => sum + m.expense, 0) / Math.max(1, spent.length);
+  const cols = months.map((m, i) => {
+    const current = i === months.length - 1;
+    const h = (v) => `${((v / max) * 100).toFixed(2)}%`;
+    const label = `${MONTH_SHORT[m.month]} ${m.year}: spent ${money(m.expense)}${current && dueOut ? `, ${money(dueOut)} still scheduled` : ''}`;
+    return `
+      <div class="sc-col ${current ? 'current' : ''}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
+        <div class="sc-stack">
+          ${current ? `<span class="sc-val">${esc(compactNumber(m.expense))}</span>` : ''}
+          ${current && dueOut ? `<span class="sc-due" style="height:${h(dueOut)}"></span>` : ''}
+          <span class="sc-bar" style="height:${h(m.expense)}"></span>
+        </div>
+        <span class="sc-month">${MONTH_SHORT[m.month]}</span>
+      </div>`;
+  }).join('');
+  return `
+    <section class="card spend-chart" aria-label="Spending, last 6 months">
+      <span class="muted small">Spent · last 6 months</span>
+      <strong class="spend-avg">${nb(avg)} <small class="muted">avg / month</small></strong>
+      <div class="sc-plot"><span class="sc-grid" aria-hidden="true"></span>${cols}</div>
+      <ul class="legend">
+        <li><span class="swatch sc-swatch"></span>Spent</li>
+        ${dueOut ? '<li><span class="swatch sc-swatch due"></span>Scheduled, still to come</li>' : ''}
+      </ul>
+    </section>`;
+}
+
 function renderHome() {
   const { txs, baseTxs } = computed();
   const now = new Date();
   const cycle = periodOf(now);
   const monthTxs = inMonth(baseTxs, cycle.year, cycle.month);
   const plan = monthPlan(state.data.budgets, monthTxs, cycle.year, cycle.month, now);
-  const cycleName = monthLabel(cycle.year, cycle.month).split(' ')[0];
 
   // Recurring items still to come before the next payday
   const end = periodBounds(cycle.year, cycle.month).end;
@@ -1273,28 +1217,18 @@ function renderHome() {
   const scheduled = dueCount
     ? `<button class="card scheduled" data-action="open-view" data-view="recurring">
         <span class="scheduled-ico">${ICONS.repeat}</span>
-        <span class="scheduled-text"><strong>Scheduled</strong><span class="muted small">${dueCount} coming up this month</span></span>
+        <span class="scheduled-text"><strong>Scheduled</strong><span class="muted small">${dueCount} coming up before payday</span></span>
         ${dueOut ? `<span class="scheduled-amount neg">−${nb(dueOut)}</span>` : ''}
       </button>`
     : '';
 
   return `
-    <div class="home-search">
-      <button class="search-fake" data-action="open-search">${ICONS.search}<span>Search transactions</span></button>
-      <button class="filter-btn" data-action="open-filters-home" aria-label="Filters">${ICONS.filter}</button>
-    </div>
-    ${budgetRings(plan, monthTxs)}
-    ${walletCards()}
-    <section class="card cash-card cash-simple" aria-label="Cash flow ${esc(cycleName)}">
-      <div class="cash-left">
-        <span class="overline">Cash flow · ${esc(cycleName)}</span>
-        <strong class="cash-net ${plan.income - plan.expense < 0 ? 'neg' : 'pos'}">${plan.income - plan.expense < 0 ? '−' : ''}${nb(Math.abs(plan.income - plan.expense))}</strong>
-      </div>
-      <div class="cash-right">
-        <span class="pos" aria-label="Income">+${nb(plan.income)}</span>
-        <span class="neg" aria-label="Spending">−${nb(plan.expense)}</span>
-      </div>
+    ${overviewCard(baseTxs, cycle)}
+    <section class="gap-lg">
+      ${sectionTitle('Budgets', '<button class="link" data-action="plan" data-plan="budgets">See all</button>')}
+      ${budgetRings(plan, monthTxs)}
     </section>
+    ${spendChart(baseTxs, cycle, dueOut)}
     ${scheduled}
     <section class="gap-xl">
       ${sectionTitle('Recent', '<button class="link" data-action="open-view" data-view="transactions">See all</button>')}
@@ -1302,65 +1236,70 @@ function renderHome() {
     </section>`;
 }
 
+const stackOpen = {}; // per currency: which card is pulled out of the stack (none = the last one shows in full)
+
+/** The wallets of one currency as a stack: each card shows its top strip; one card is pulled out in full. */
+function walletStack(group) {
+  const n = group.wallets.length;
+  const open = Math.min(stackOpen[group.currency] ?? n - 1, n - 1);
+  const cards = group.wallets.map((w, i) => {
+    const style = parseCard(w.card, w.type);
+    const cur = w.currency || currency();
+    return cardHtml({
+      title: w.name,
+      kicker: w.type,
+      caption: w.balance < 0 ? 'Owed' : 'Balance',
+      amountHtml: cardMoney(w.balance, cur),
+      footHtml: esc(style.label),
+      style,
+      wallet: w.name,
+      negative: w.balance < 0,
+      extraClass: i > open ? 'after' : '',
+      extraStyle: `--i:${i}`,
+      attrs: `data-action="stack-card" data-i="${i}" data-name="${esc(w.name)}" aria-expanded="${i === open}" aria-label="${esc(`${w.name}, ${w.type}: ${moneyFor(w.name, w.balance)}`)}"`,
+    });
+  });
+  return `<div class="wstack"><div class="wstack-cards ${open < n - 1 ? 'has-open' : ''}" data-group="${esc(group.currency)}" data-n="${n}" style="--n:${n}">${cards.join('')}</div></div>`;
+}
+
+/** Tap a card in a stack: pull it out; tap the pulled-out card again to open the wallet. */
+function pickStackCard(card) {
+  const stack = card.closest('.wstack-cards');
+  const n = Number(stack.dataset.n);
+  const i = Number(card.dataset.i);
+  const group = stack.dataset.group;
+  const open = Math.min(stackOpen[group] ?? n - 1, n - 1);
+  if (i === open) {
+    openView({ wallet: card.dataset.name });
+    return;
+  }
+  stackOpen[group] = i;
+  stack.classList.toggle('has-open', i < n - 1);
+  stack.querySelectorAll('.wcard').forEach((el, k) => {
+    el.classList.toggle('after', k > i);
+    el.setAttribute('aria-expanded', String(k === i));
+  });
+}
+
 function renderWallets() {
   const { balances, baseBalances } = computed();
   const wallets = state.data.wallets || [];
   const worth = netWorth(baseBalances);
-  const style = (colour) => ({ colour, pattern: 'glass', finish: 'matte' }); // Glass Matte
-  const lines = (w, f) => `<span class="foot-line">Assets ${f(w.assets)}</span><span class="foot-line">Debts ${f(w.debts)}</span>`;
+  const total = worth.assets + worth.debts;
 
-  // Net worth cards, as a swipeable strip: the main one, then one per other currency
-  // (wallets in other currencies are not added to the main net worth)
-  const specs = [{
-    title: 'Net worth',
-    kicker: `${wallets.filter(isBase).length} wallet${wallets.filter(isBase).length === 1 ? '' : 's'}`,
-    caption: 'Net worth',
-    amountHtml: bigMoney(worth.net),
-    footHtml: lines(worth, (v) => esc(money(v))),
-    style: style('royal'),
-    tag: 'div',
-    label: `Net worth: ${money(worth.net)}`,
-    negative: worth.net < 0,
-  }];
-  const others = new Map();
-  for (const w of wallets.filter((x) => !isBase(x))) {
-    const key = String(w.currency).toUpperCase();
-    if (!others.has(key)) others.set(key, new Map());
-    others.get(key).set(w.name, balances.get(w.name) || 0);
-  }
-  const palette = ['emerald', 'violet', 'sunset', 'ocean', 'rose', 'graphite'];
-  [...others].forEach(([cur, map], k) => {
-    const w = netWorth(map);
-    const f = (v) => esc(formatMoney(v, { currency: cur, decimals: decimals() }));
-    specs.push({
-      title: cur,
-      kicker: [...map.keys()].join(', '),
-      caption: `Net worth · ${cur}`,
-      amountHtml: bigMoney(w.net, cur),
-      footHtml: lines(w, f),
-      style: style(palette[k % palette.length]),
-      tag: 'div',
-      label: `Net worth in ${cur}: ${formatMoney(w.net, { currency: cur, decimals: decimals() })}`,
-      negative: w.net < 0,
-    });
-  });
-  const hero = carouselHtml('worth', specs, 'Net worth');
-
-  // One line per wallet: logo, name and type on the left, balance on the right (in the wallet's own currency)
-  const row = (w) => `
-        <li>
-          <button class="row wallet-row" data-action="wallet" data-name="${esc(w.name)}">
-            ${walletLogo(w, parseCard(w.card, w.type).logo)}
-            <span class="wallet-text"><span class="row-label">${esc(w.name)}</span><span class="muted small">${esc(w.type)}</span></span>
-            <span class="row-value ${w.balance < 0 ? 'neg' : ''}">${esc(moneyFor(w.name, w.balance))}</span>
-          </button>
-        </li>`;
+  const summary = `
+    <section class="card worth-card" aria-label="Net worth">
+      <span class="muted small">Net worth</span>
+      <strong class="worth-net ${worth.net < 0 ? 'neg' : ''}">${bigMoney(worth.net)}</strong>
+      ${total > 0 ? `<div class="worth-bar" aria-hidden="true"><span class="pos" style="flex-grow:${worth.assets}"></span><span class="neg" style="flex-grow:${worth.debts}"></span></div>` : ''}
+      <div class="worth-lines"><span>Assets <strong>${nb(worth.assets)}</strong></span><span>Debts <strong>${nb(worth.debts)}</strong></span></div>
+    </section>`;
 
   let list;
   if (state.reorder) {
     // One flat list in card order, with up / down buttons
     list = `
-      <div class="reorder-head"><span class="muted small">Move a wallet up or down. Home shows the cards in this order.</span><button class="link" data-action="done-reorder">Done</button></div>
+      <div class="reorder-head"><span class="muted small">Move a wallet up or down. The stacks show the cards in this order.</span><button class="link" data-action="done-reorder">Done</button></div>
       <ul class="card list">
         ${wallets.map((w, i) => `
           <li class="reorder-row">
@@ -1370,20 +1309,18 @@ function renderWallets() {
           </li>`).join('')}
       </ul>`;
   } else {
-    // Only split by currency: the default one, then every other currency (no Bank / Credit card headings)
+    // One stack per currency: the default one, then every other currency
     list = groupByCurrency(wallets, balances, currency()).map((group) => `
-    <h3 class="group-title"><span>${esc(group.base ? (currency() || 'Accounts') : group.currency)}</span><span class="${group.total < 0 ? 'neg' : ''}">${esc(formatMoney(group.total, { currency: group.base ? currency() : group.currency, decimals: decimals() }))}</span></h3>
-    <ul class="card list">
-      ${group.wallets.map(row).join('')}
-    </ul>`).join('');
+    <h3 class="group-title"><span>${esc(group.base ? (currency() || 'Accounts') : group.currency)}</span><span class="${group.total < 0 ? 'neg' : ''}">${listMoney(group.total, group.base ? currency() : group.currency)}</span></h3>
+    ${walletStack(group)}`).join('');
   }
   return `
-    ${hero}
+    ${summary}
     <section class="gap-lg">
       ${list || '<p class="empty">No wallets yet. Add your first one below.</p>'}
     </section>
     <button class="btn-secondary" data-action="add-wallet">+ New wallet</button>
-    <p class="hint small">Tap a wallet to see its card, adjust its balance, restyle it or remove it. Use ⋯ to reorder the wallets.</p>`;
+    <p class="hint small">Tap a card to pull it out of the stack, and tap it again to open the wallet. Use ⋯ to reorder the wallets.</p>`;
 }
 
 function renderMore() {
@@ -1854,7 +1791,7 @@ const app = document.getElementById('app');
 
 function greeting(now = new Date()) {
   const h = now.getHours();
-  return h < 5 ? 'Night' : h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening';
+  return h >= 5 && h < 12 ? 'Morning' : h >= 12 && h < 18 ? 'Afternoon' : 'Evening';
 }
 
 const userName = () => storage.get(KEYS.name) || 'Syu';
@@ -1876,7 +1813,8 @@ function titleText() {
 /** "Night, Syu": the name is a button that lets you change it. */
 function titleHtml() {
   if (state.view === null && state.tab === 'home') {
-    return `${esc(greeting())}, <button class="name-btn" data-action="edit-name" aria-label="Your name: ${esc(userName())}. Tap to change.">${esc(userName())}</button>`;
+    // Two lines (small greeting over the name), so the name keeps its room next to search, the bell and ⋯
+    return `<span class="hello">Good ${esc(greeting().toLowerCase())}</span><button class="name-btn" data-action="edit-name" aria-label="Your name: ${esc(userName())}. Tap to change.">${esc(userName())}</button>`;
   }
   return esc(titleText());
 }
@@ -1935,9 +1873,10 @@ function headerHtml() {
     <div class="topbar-row">
       ${inner ? `<button class="icon-btn back" data-action="back" aria-label="Back">${ICONS.back}</button>` : ''}
       <div class="titles">
-        <h1>${titleHtml()}${syncMark()}</h1>
+        <h1 class="${!inner && state.tab === 'home' ? 'hello-title' : ''}">${titleHtml()}${syncMark()}</h1>
       </div>
       <span class="hdr-loader ${syncing() ? 'on' : ''}" aria-hidden="true">${ICONS.refresh}</span>
+      ${state.view === null && state.tab === 'home' ? `<button class="icon-btn" data-action="open-search" aria-label="Search transactions">${ICONS.search}</button>` : ''}
       ${bellHtml()}
       ${items.length ? `<button class="icon-btn menu-btn ${state.menu ? 'open' : ''}" data-action="toggle-menu" aria-label="More options" aria-expanded="${state.menu}">${ICONS.more}</button>` : ''}
     </div>
@@ -2014,7 +1953,6 @@ function render() {
     <div class="bottom-block" aria-hidden="true"></div>
     <button class="fab" data-action="add" aria-label="Add transaction" ${state.data ? '' : 'disabled'}>${ICONS.plus}</button>
     <nav class="tabbar" aria-label="Main">${TABS.map(tabButton).join('')}</nav>`;
-  setupCarousel();
   // Numbers count up the first time each screen opens after launching the app; after that they just appear
   const screen = JSON.stringify([state.tab, state.plan, state.view]);
   if (animate && !countedScreens.has(screen)) {
@@ -2187,8 +2125,12 @@ app.addEventListener('click', async (event) => {
   } else if (action === 'open-filters-home') {
     openView('transactions');
     openFilters();
-  } else if (action === 'dot') {
-    showCard(Number(target.dataset.i));
+  } else if (action === 'stack-card') {
+    pickStackCard(target);
+  } else if (action === 'toggle-amounts') {
+    state.hideAmounts = !state.hideAmounts;
+    storage.set(HIDE_KEY, state.hideAmounts);
+    render();
   } else if (action === 'reorder-wallets') {
     state.reorder = !state.reorder;
     render();
@@ -2306,6 +2248,7 @@ app.addEventListener('pointerout', (event) => {
 
 app.addEventListener('change', (event) => {
   const el = event.target;
+  if (el.dataset && 'overviewPeriod' in el.dataset) { state.overviewPeriod = el.value; render(); return; }
   if (el.dataset?.notify) setNotifyPref(el.dataset.notify, el.checked);
   else if (el.dataset?.notifyTime) setNotifyPref(el.dataset.notifyTime, el.value || DEFAULT_PREFS[el.dataset.notifyTime]);
 });

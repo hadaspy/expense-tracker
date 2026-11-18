@@ -338,24 +338,10 @@ section { margin-top: 20px; }
 .report-hero .delta { font-size: 12px; font-weight: 600; }
 
 /* ---------- wallet cards ---------- */
-.wcards-wrap { --cw: min(80vw, 330px); margin-top: 8px; }
-.wcards {
-  position: relative;
-  display: flex;
-  gap: 12px;
-  margin: 0 -20px;
-  padding: 10px calc(50% - var(--cw) / 2) 18px; /* centres the first and last card */
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-}
-.wcards::-webkit-scrollbar { display: none; }
-.wcards-wrap .wcard { opacity: 0.92; }
 .wcard {
   position: relative;
   isolation: isolate;
-  flex: 0 0 var(--cw);
+  width: 100%;
   aspect-ratio: 1.6;
   display: flex;
   flex-direction: column;
@@ -363,8 +349,6 @@ section { margin-top: 20px; }
   padding: 17px 18px 15px;
   overflow: hidden;
   border-radius: 22px;
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
   color: #fff;
   text-align: left;
   /* 16% shade keeps small white text at 4.5:1 on every colour */
@@ -1182,26 +1166,7 @@ input[type="date"].note-input { min-height: 48px; }
 .hint .link { font-size: 13.5px; }
 .empty-card .btn-primary { margin-top: 18px; }
 
-/* ---------- Home: search, budget circles, dots, cash flow ---------- */
-.home-search { display: flex; gap: 8px; margin-top: 14px; }
-.search-fake {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 16px;
-  border-radius: 23px;
-  background: var(--card);
-  box-shadow: var(--shadow), inset 0 0 0 1px var(--edge);
-  color: var(--muted);
-  font-size: 14px;
-  text-align: left;
-}
-.search-fake svg { width: 18px; height: 18px; flex-shrink: 0; }
-.home-search .filter-btn { border-radius: 50%; }
-
+/* ---------- Home: budget circles, scheduled ---------- */
 .brings { display: flex; gap: 14px; margin: 18px -20px 0; padding: 4px 20px 6px; overflow-x: auto; scrollbar-width: none; }
 .brings::-webkit-scrollbar { display: none; }
 .bring { flex: 0 0 72px; display: flex; flex-direction: column; align-items: center; gap: 5px; transition: transform 0.25s var(--ease-out); }
@@ -1306,7 +1271,7 @@ div.flow-stat { display: flex; flex-direction: row; gap: 10px; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes ring-in { from { stroke-dashoffset: 100; } }
-@keyframes card-in { from { opacity: 0; transform: translateX(28px) scale(0.97); } }
+@keyframes stack-in { from { opacity: 0; transform: translateY(26px) scale(0.98); } }
 
 .content.enter > * { animation: rise 0.7s var(--ease-out) both; }
 .content.enter > :nth-child(2) { animation-delay: 60ms; }
@@ -1317,9 +1282,9 @@ div.flow-stat { display: flex; flex-direction: row; gap: 10px; }
 .content.enter .bento > * { animation: rise 0.7s var(--ease-out) both; }
 .content.enter .bento > :nth-child(2) { animation-delay: 140ms; }
 .content.enter .bento > :nth-child(3) { animation-delay: 200ms; }
-.content.enter .wcards > * { animation: card-in 0.8s var(--ease-out) both; }
-.content.enter .wcards > :nth-child(2) { animation-delay: 80ms; }
-.content.enter .wcards > :nth-child(n + 3) { animation-delay: 140ms; }
+.content.enter .wstack-cards > * { animation: stack-in 0.8s var(--ease-out) both; }
+.content.enter .wstack-cards > :nth-child(2) { animation-delay: 80ms; }
+.content.enter .wstack-cards > :nth-child(n + 3) { animation-delay: 140ms; }
 .content.enter .bar > span { animation: grow 1s var(--ease-out) 0.15s both; }
 .content.enter .ring-fill { animation: ring-in 1.2s var(--ease-out) 0.2s both; }
 
@@ -1363,22 +1328,10 @@ button.notif-main:active { opacity: 0.7; }
 .btn-secondary + .group-title { margin-top: 24px; }
 
 /* Home cash flow: one line, net on the left, income and spending on the right */
-.cash-simple { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-.cash-simple .cash-left { display: flex; flex-direction: column; min-width: 0; }
-.cash-simple .cash-net.pos { color: var(--pos); }
-.cash-simple .cash-net.neg { color: var(--neg); }
-.cash-simple .cash-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .cash-simple .cash-right .pos { color: var(--pos); }
 .cash-simple .cash-right .neg { color: var(--neg); }
 
 /* Wallet list rows: logo, name + type, balance */
-.wallet-row { gap: 12px; }
-.wallet-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
-.wallet-text .row-label { flex: none; }
-.wallet-row .row-value { margin-left: auto; padding-left: 8px; white-space: nowrap; }
-.wlogo { position: relative; flex-shrink: 0; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; overflow: hidden; background: var(--accent-soft); color: var(--accent-text); }
-.wlogo .ico { width: 22px; height: 22px; }
-.wlogo img { position: absolute; inset: 0; width: 100%; height: 100%; padding: 7px; object-fit: contain; border-radius: inherit; background: #fff; box-shadow: inset 0 0 0 1px var(--edge); }
 
 /* Categories editor */
 .cat-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -1395,7 +1348,6 @@ button.notif-main:active { opacity: 0.7; }
 .wcard-brand { flex: none; height: 20px; width: min(calc(20px * var(--ar)), 92px); background: currentColor; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; opacity: 0.96; }
 .wcard-brand.big { height: 30px; width: min(calc(30px * var(--ar)), 132px); }
 .wcard-chip { flex: none; width: 26px; height: 26px; padding: 3px; border-radius: 8px; background: #fff; object-fit: contain; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); }
-.wlogo.wide img { padding: 8px 4px; }
 
 /* Budget rings on Home: bigger, coloured by category, no text */
 .brings { gap: 14px; }
@@ -1457,3 +1409,77 @@ button.notif-main:active { opacity: 0.7; }
 /* No zooming: no pinch or double-tap zoom, and fields are 16px so iOS doesn't zoom in when you tap one */
 html, body { touch-action: pan-x pan-y; }
 input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+
+/* ---------- Home: overview, 6-month spending ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.overview { margin-top: 14px; padding: 6px; border-radius: 28px; background: var(--bar-bg); }
+.overview-head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 8px 14px; }
+.overview-title { flex: 1; font-size: 15px; font-weight: 500; color: var(--muted); }
+.overview-eye { color: var(--muted); }
+.overview-eye svg { width: 20px; height: 20px; }
+.period-pill { position: relative; display: inline-flex; align-items: center; height: 40px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow); }
+.period-pill select { appearance: none; -webkit-appearance: none; height: 40px; padding: 0 34px 0 16px; border: 0; border-radius: 20px; background: transparent; color: var(--text); font: 500 14px/1 var(--sans); }
+.period-pill svg { position: absolute; right: 12px; width: 15px; height: 15px; pointer-events: none; }
+.overview-body { display: flex; flex-direction: column; gap: 2px; padding: 18px; border-radius: 22px; background: var(--card); }
+.overview-net { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.overview-net.pos { color: var(--pos); }
+.overview-net.neg { color: var(--neg); }
+.flow-pills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.flow-pill { display: flex; align-items: center; gap: 8px; min-width: 0; height: 48px; padding: 0 12px; border-radius: 24px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.flow-pill.pos { background: color-mix(in srgb, var(--pos) 14%, var(--card)); color: var(--pos); }
+.flow-pill.neg { background: color-mix(in srgb, var(--neg) 12%, var(--card)); color: var(--neg); }
+.flow-pill-ico { flex-shrink: 0; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: #fff; }
+.flow-pill.pos .flow-pill-ico { background: var(--pos); }
+.flow-pill.neg .flow-pill-ico { background: var(--neg); }
+.flow-pill-ico svg { width: 14px; height: 14px; stroke-width: 3; }
+.spend-chart { display: flex; flex-direction: column; gap: 2px; margin-top: 18px; padding: 18px; }
+.spend-avg { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spend-avg small { font-size: 12px; font-weight: 500; }
+.sc-plot { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; height: 170px; margin-top: 14px; }
+.sc-grid { position: absolute; left: 0; right: 0; bottom: 22px; border-top: 1px solid var(--line); }
+.sc-col { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.sc-stack { flex: 1; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.sc-bar, .sc-due { width: 22px; max-width: 70%; }
+.sc-bar { min-height: 2px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 35%, var(--card)); }
+.sc-col.current .sc-bar { background: var(--accent); }
+.sc-due + .sc-bar { border-radius: 0; }
+.sc-due { box-sizing: border-box; border: 1px solid var(--accent); border-bottom: 0; border-radius: 4px 4px 0 0; background: repeating-linear-gradient(135deg, var(--accent) 0 2px, transparent 2px 5px); }
+.sc-val { margin-bottom: 4px; font-size: 11px; font-weight: 600; }
+.sc-month { height: 22px; display: flex; align-items: flex-end; font-size: 11px; color: var(--muted); }
+.sc-col.current .sc-month { color: var(--text); font-weight: 600; }
+.sc-swatch { background: var(--accent); }
+.sc-swatch.due { box-sizing: border-box; border: 1px solid var(--accent); background: repeating-linear-gradient(135deg, var(--accent) 0 1.5px, transparent 1.5px 4px); }
+
+/* ---------- Wallets: net worth and stacked cards ---------- */
+.worth-card { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; padding: 18px; }
+.worth-net { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.worth-bar { display: flex; gap: 2px; height: 8px; margin: 10px 0 6px; border-radius: 4px; overflow: hidden; }
+.worth-bar .pos { background: var(--pos); }
+.worth-bar .neg { background: var(--neg); }
+.worth-lines { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
+.worth-lines strong { color: var(--text); font-weight: 600; }
+.wstack { container-type: inline-size; margin-bottom: 8px; }
+.wstack-cards {
+  --strip: 60px;
+  --cardh: calc(100cqw / 1.6);
+  --pull: calc(var(--cardh) - var(--strip) + 12px);
+  position: relative;
+  height: calc((var(--n) - 1) * var(--strip) + var(--cardh));
+  transition: height 0.45s var(--ease-out);
+}
+.wstack-cards.has-open { height: calc((var(--n) - 1) * var(--strip) + var(--cardh) + var(--pull)); }
+.wstack .wcard {
+  position: absolute;
+  left: 0;
+  top: calc(var(--i) * var(--strip));
+  box-shadow: 0 -10px 22px -14px rgba(10, 20, 60, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: top 0.45s var(--ease-out), transform 0.35s var(--ease-out);
+}
+.wstack .wcard { background-color: #151b36; } /* solid base: see-through colours mustn't show the card underneath */
+.wstack .wcard.is-light { background-color: #eef1f8; }
+.wstack .wcard.after { top: calc(var(--i) * var(--strip) + var(--pull)); }
+@media (prefers-reduced-motion: reduce) { .wstack-cards, .wstack .wcard { transition: none; } }
+
+/* Home title: "Good afternoon" small above the name */
+.topbar h1.hello-title { font-size: 24px; }
+.topbar h1.hello-title .hello { display: block; margin-bottom: 1px; font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
