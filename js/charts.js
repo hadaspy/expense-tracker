@@ -8,23 +8,6 @@ import { esc } from './ui.js';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * Tall segmented bar: one whole (this month's spending) split into its biggest categories.
- * The share is printed inside a part only when it fits; the legend lists names in the same order.
- */
-export function segmentedBar(parts, money) {
-  if (!parts.length) return '';
-  const blocks = parts.map((p) => {
-    const label = `${p.name}: ${money(p.total)} (${Math.round(p.share * 100)}%)`;
-    const showShare = p.share >= 0.12; // only when "46%" fits with padding
-    return `<span class="seg-part" style="flex-grow:${p.share.toFixed(4)}" data-slot="${p.slot}" title="${esc(label)}" aria-label="${esc(label)}" role="img">${showShare ? `<span class="seg-share">${Math.round(p.share * 100)}%</span>` : ''}</span>`;
-  }).join('');
-  const legend = parts.map((p) => `<li><span class="swatch" data-slot="${p.slot}"></span>${esc(p.name)}</li>`).join('');
-  return `
-    <div class="seg-bar" role="group" aria-label="Spending split by category">${blocks}</div>
-    <ul class="legend">${legend}</ul>`;
-}
-
-/**
  * Six months of income vs expenses as paired columns (one shared axis — never two).
  * The selected month is highlighted; tapping a month selects it. A readout line under the chart
  * shows the hovered/focused/selected month's numbers, and a table view lists them all.
@@ -91,4 +74,83 @@ export function cashFlowChart(months, selected, money) {
 
 export function readout(m, money) {
   return `<strong>${MONTHS[m.month]} ${m.year}</strong> · in ${esc(money(m.income))} · out ${esc(money(m.expense))} · net <span class="${m.net < 0 ? 'neg' : ''}">${esc(money(m.net))}</span>`;
+}
+
+/**
+ * Ring ("pie") chart: one whole split into parts, 2px surface gaps between them. A part is coloured by its
+ * data-slot (Reports) or its own `colour` (Budgets, per category). `hatched` parts (money still to come) are
+ * drawn as diagonal stripes of their colour. The legend under it carries the names, amounts and shares, so
+ * colour is never the only way to tell parts apart.
+ * @param {object} o
+ * @param {Array<{name, value, slot?, colour?, hatched?}>} o.parts
+ * @param {string} o.centre  HTML for the middle (already escaped)
+ * @param {string} o.label   what the chart shows, for screen readers
+ * @param {Function} o.money formats an amount
+ * Shares in the legend are of the solid parts only (what was really spent), so they match the lists; a hatched
+ * part says "to come" instead.
+ */
+let ringId = 0;
+export function ringChart({ parts, centre, label, money }) {
+  const shown = parts.filter((p) => p.value > 0);
+  const total = shown.reduce((sum, p) => sum + p.value, 0);
+  if (!total) return '';
+  const solid = shown.filter((p) => !p.hatched).reduce((sum, p) => sum + p.value, 0) || total;
+  const uid = `rc${++ringId}`;
+  const R = 70, C = 2 * Math.PI * R, GAP = shown.length > 1 ? 2.5 : 0;
+  let at = 0;
+  const pct = (v) => Math.round((v / solid) * 100);
+  const paint = (p) => (p.colour ? `style="--slot:${esc(p.colour)}"` : `data-slot="${p.slot ?? 0}"`);
+  const arcs = shown.map((p, i) => {
+    const len = (p.value / total) * C;
+    const dash = Math.max(0.01, len - GAP);
+    const arc = `<circle class="rc-arc${p.hatched ? ' hatched' : ''}" ${paint(p)} cx="90" cy="90" r="${R}" stroke-dasharray="${dash.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-at).toFixed(2)}"${p.hatched ? ` style="stroke:url(#${uid}-${i})"` : ''}/>`;
+    at += len;
+    return arc;
+  }).join('');
+  const patterns = shown.map((p, i) => (p.hatched
+    ? `<pattern id="${uid}-${i}" ${paint(p)} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="rc-hatch-bg" width="6" height="6"/><rect class="rc-hatch-line" width="2.5" height="6"/></pattern>`
+    : '')).join('');
+  const legend = shown.map((p) => `
+    <li><span class="swatch${p.hatched ? ' hatched' : ''}" ${paint(p)}></span><span class="rc-name">${esc(p.name)}</span><span class="rc-amount">${esc(money(p.value))}</span><span class="rc-pct">${p.hatched ? 'to come' : `${pct(p.value)}%`}</span></li>`).join('');
+  const described = shown.map((p) => `${p.name} ${money(p.value)}${p.hatched ? ' still to come' : ` (${pct(p.value)}%)`}`).join(', ');
+  return `
+    <div class="rc">
+      <div class="rc-figure">
+        <svg viewBox="0 0 180 180" role="img" aria-label="${esc(`${label}: ${described}`)}"><defs>${patterns}</defs><g transform="rotate(-90 90 90)">${arcs}</g></svg>
+        <div class="rc-centre">${centre}</div>
+      </div>
+      <ul class="rc-legend">${legend}</ul>
+    </div>`;
+}
+
+/**
+ * Net worth over time as one line with a soft area under it (one axis, starting from the data, not from zero,
+ * so small changes stay visible). Every point can be tapped or focused: the readout under the chart shows it.
+ * @param {Array<{label, long, value}>} points oldest first
+ * @param {Function} money formats an amount
+ */
+export function lineChart(points, money) {
+  const W = 340, H = 170, left = 44, right = 10, top = 14, bottom = 136;
+  if (!points.length) return '';
+  const values = points.map((p) => p.value);
+  let lo = Math.min(...values), hi = Math.max(...values);
+  if (lo === hi) { lo -= Math.abs(lo) * 0.05 || 1; hi += Math.abs(hi) * 0.05 || 1; }
+  const pad = (hi - lo) * 0.12;
+  lo -= pad; hi += pad;
+  const x = (i) => left + (points.length === 1 ? (W - left - right) / 2 : (i / (points.length - 1)) * (W - left - right));
+  const y = (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
+  const area = `${line} L${x(points.length - 1).toFixed(1)},${bottom} L${x(0).toFixed(1)},${bottom} Z`;
+  const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
+  const grid = ticks.map((t) => `<line class="grid" x1="${left}" x2="${W - right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="axis" x="${left - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${compactNumber(t)}</text>`).join('');
+  const every = Math.ceil(points.length / 7); // at most 7 date labels
+  const labels = points.map((p, i) => ((points.length - 1 - i) % every === 0 ? `<text class="axis${i === points.length - 1 ? ' strong' : ''}" x="${x(i).toFixed(1)}" y="${bottom + 18}" text-anchor="middle">${esc(p.label)}</text>` : '')).join('');
+  const slot = (W - left - right) / Math.max(1, points.length - 1);
+  const dots = points.map((p, i) => `
+    <circle class="lc-dot${i === points.length - 1 ? ' on' : ''}" data-i="${i}" cx="${x(i).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="4.5"/>
+    <rect class="lc-hit" x="${(x(i) - slot / 2).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${H}" tabindex="0" role="button" data-action="lc-point" data-i="${i}" data-text="${esc(`${p.long}: ${money(p.value)}`)}" aria-label="${esc(`${p.long}: ${money(p.value)}`)}"><title>${esc(`${p.long}: ${money(p.value)}`)}</title></rect>`).join('');
+  const last = points[points.length - 1];
+  return `
+    <svg class="lc-svg" viewBox="0 0 ${W} ${H}" role="group" aria-label="Net worth over time">${grid}<path class="lc-area" d="${area}"/><path class="lc-line" d="${line}"/>${labels}${dots}</svg>
+    <p class="lc-readout" aria-live="polite">${esc(`${last.long}: ${money(last.value)}`)}</p>`;
 }

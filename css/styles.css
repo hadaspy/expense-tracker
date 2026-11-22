@@ -1110,12 +1110,9 @@ input[type="date"].note-input { min-height: 48px; }
 [data-slot="6"] { --slot: var(--series-6); }
 [data-slot="7"] { --slot: var(--series-7); }
 [data-slot="0"] { --slot: var(--series-other); }
+[data-slot="due"] { --slot: var(--muted); }
 
 .chart-card { padding: 16px; margin-bottom: 10px; }
-.seg-bar { display: flex; gap: 2px; height: 28px; }
-.seg-part { display: flex; align-items: center; min-width: 3px; padding-left: 7px; border-radius: 4px; background: var(--slot); overflow: visible; }
-.seg-share { font-size: 11.5px; font-weight: 600; color: #fff; white-space: nowrap; }
-.seg-part[data-slot="4"] .seg-share { color: #0b0b0b; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .swatch { display: inline-block; flex-shrink: 0; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; background: var(--slot, var(--series-other)); vertical-align: 0; }
@@ -1181,7 +1178,7 @@ input[type="date"].note-input { min-height: 48px; }
 .bring-fill { stroke: var(--ring); stroke-linecap: round; transition: stroke-dashoffset 0.9s var(--ease-out); }
 .bring-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; font-size: 21px; background: var(--tile-icon); }
 .bring-icon svg { position: static; width: 20px; height: 20px; transform: none; stroke: currentColor; stroke-width: 2.4; }
-.bring-name { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--text); }
+.bring-name { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--text); }
 .bring-pct { margin-top: -3px; font-size: 11px; font-weight: 600; }
 .bring-pct.accent { color: var(--muted); }
 .bring-add .bring-ring { border: 2px dashed var(--muted); border-radius: 50%; opacity: 0.85; }
@@ -1351,12 +1348,12 @@ button.notif-main:active { opacity: 0.7; }
 
 /* Budget rings on Home: bigger, coloured by category, no text */
 .brings { gap: 14px; }
-.bring { flex: 0 0 84px; gap: 0; }
-.bring-ring { --ring: var(--cat, var(--accent)); width: 84px; height: 84px; }
+.bring { flex: 0 0 76px; gap: 4px; }
+.bring-ring { --ring: var(--cat, var(--accent)); width: 72px; height: 72px; }
 .bring-ring.neg { --ring: var(--neg); }
 .bring-ring svg { stroke-width: 5.5; }
-.bring-icon { width: 62px; height: 62px; background: color-mix(in srgb, var(--cat, var(--accent)) 14%, transparent); }
-.bring-icon .ico { width: 32px; height: 32px; color: var(--cat, var(--accent-text)); }
+.bring-icon { width: 52px; height: 52px; background: color-mix(in srgb, var(--cat, var(--accent)) 14%, transparent); }
+.bring-icon .ico { width: 27px; height: 27px; color: var(--cat, var(--accent-text)); }
 .bring-add .bring-icon { background: var(--tile-icon); }
 .bring-add .bring-icon svg { width: 24px; height: 24px; }
 
@@ -1453,11 +1450,6 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 
 /* ---------- Wallets: net worth and stacked cards ---------- */
 .worth-card { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; padding: 18px; }
 .worth-net { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.worth-bar { display: flex; gap: 2px; height: 8px; margin: 10px 0 6px; border-radius: 4px; overflow: hidden; }
-.worth-bar .pos { background: var(--pos); }
-.worth-bar .neg { background: var(--neg); }
-.worth-lines { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
-.worth-lines strong { color: var(--text); font-weight: 600; }
 .wstack { container-type: inline-size; margin-bottom: 8px; }
 .wstack-cards {
   --strip: 60px;
@@ -1483,3 +1475,53 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 
 /* Home title: "Good afternoon" small above the name */
 .topbar h1.hello-title { font-size: 24px; }
 .topbar h1.hello-title .hello { display: block; margin-bottom: 1px; font-family: var(--sans); font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+
+/* ---------- ring chart (Budgets, Reports) ---------- */
+.rc { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.rc-figure { position: relative; width: min(220px, 64vw); aspect-ratio: 1; }
+.rc-figure svg { width: 100%; height: 100%; display: block; }
+.rc-arc { fill: none; stroke: var(--slot); stroke-width: 22; }
+.rc-arc.hatched { stroke-width: 22; }
+.rc-hatch-bg { fill: color-mix(in srgb, var(--slot) 22%, var(--card)); }
+.rc-hatch-line { fill: var(--slot); }
+.rc-centre { position: absolute; inset: 22%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.rc-kicker { font-size: 12px; color: var(--muted); }
+.rc-big { font-family: var(--display); font-size: 19px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.rc-sub { font-size: 11.5px; color: var(--muted); }
+.rc-legend { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
+.rc-legend li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.rc-legend .swatch { margin: 0; width: 11px; height: 11px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent); }
+.rc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-pct { min-width: 38px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.swatch.hatched { box-sizing: border-box; border: 1px solid var(--slot); background: repeating-linear-gradient(135deg, var(--slot) 0 1.5px, transparent 1.5px 4px); }
+.budget-chart, .report-pie { margin-top: 14px; padding: 18px; }
+.budget-chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 14px; }
+.report-flow { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.report-delta { margin: 8px 0 0; text-align: center; }
+.report-delta .delta { font-size: 12px; font-weight: 600; }
+.sort-pill { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 40px; margin: 0 0 10px; padding-left: 14px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow); }
+.sort-pill select { appearance: none; -webkit-appearance: none; height: 40px; padding: 0 34px 0 0; border: 0; background: transparent; color: var(--text); font: 500 14px/1 var(--sans); }
+.sort-pill svg { position: absolute; right: 12px; width: 15px; height: 15px; pointer-events: none; }
+
+/* ---------- Wallets: net worth over time ---------- */
+.segmented.four { grid-template-columns: repeat(4, 1fr); margin: 10px 0 0; }
+.nw-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.nw-dates label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.nw-dates input { width: 100%; min-width: 0; height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--input); color: var(--text); font: 500 16px/1 var(--sans); }
+.nw-head { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; }
+.nw-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nw-change .muted { font-weight: 500; }
+.nw-chart { margin-top: 8px; }
+.nw-wait { margin: 16px 0 4px; }
+.lc-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.lc-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lc-area { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lc-dot { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
+.lc-dot.on { fill: var(--accent); }
+.lc-hit { fill: transparent; cursor: pointer; outline: none; }
+.lc-hit:focus-visible { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
+.lc-svg .grid { stroke: var(--line); stroke-width: 1; }
+.lc-svg .axis { fill: var(--muted); font-size: 10.5px; font-family: var(--sans); }
+.lc-svg .axis.strong { fill: var(--text); font-weight: 600; }
+.lc-readout { margin: 6px 0 0; text-align: center; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }

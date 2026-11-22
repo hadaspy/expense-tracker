@@ -3,14 +3,14 @@
 import {
   EMPTY_FILTERS, EXPENSE, FREQUENCY_NAMES, INCOME, RANGES, TRANSFER,
   activeFilterCount, byCategory, cashFlow, categorySlots, compactNumber, niceMax, dayLabel, filterTransactions, formatDateTime, formatMoney, splitNumber,
-  goalProgress, groupByCurrency, inMonth, isBaseWallet, isCustomCycle, monthInsights, monthLabel, monthPlan, monthTotals, netWorth,
+  goalProgress, groupByCurrency, inMonth, isBaseWallet, isCustomCycle, monthInsights, monthLabel, monthPlan, monthTotals,
   occurrences, periodBounds, periodOf, periodRange, prepareTransactions, rangeBounds, setPayCycle, spendingParts, summarize,
   timeAgo, toCsv, walletBalances, walletFlow,
 } from './calc.js';
 import { openBalanceSheet } from './balance.js';
 import { openBudgetSheet } from './budgets.js';
 import { cardHtml, openCardSheet, parseCard } from './cards.js';
-import { cashFlowChart, readout, segmentedBar } from './charts.js';
+import { cashFlowChart, lineChart, readout, ringChart } from './charts.js';
 import { demoData } from './demo.js';
 import { openEntrySheet } from './entry.js';
 import { openFilterSheet } from './filters.js';
@@ -25,7 +25,7 @@ import { openWalletSheet } from './wallets.js';
 import { ICONS, autoCategoryColour, autoCategoryIcon, categoryColour, categoryIcon, categoryStyle, esc, highlight, icon, reducedMotion, setCategoryStyles } from './ui.js';
 
 const ADJUST_CATEGORY = 'Balance adjustment'; // same name as in the sheet script
-const APP_VERSION = '5.6.0';
+const APP_VERSION = '5.7.0';
 const KEYS = { settings: 'expense-tracker.settings', cache: 'expense-tracker.cache', appearance: 'expense-tracker.appearance', notify: 'expense-tracker.notifications', outbox: 'expense-tracker.outbox', name: 'expense-tracker.name' };
 const REFRESH_AFTER_MS = 60 * 1000; // refresh when reopening the app after a minute
 const TABS = ['home', 'wallets', 'budgets', 'reports', 'more'];
@@ -957,11 +957,13 @@ function budgetRings(plan, monthTxs) {
           <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="bring-track" cx="32" cy="32" r="29" pathLength="100"/><circle class="bring-fill" cx="32" cy="32" r="29" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100 - fill}"/></svg>
           <span class="bring-icon">${categoryIcon(r.name)}</span>
         </span>
+        <span class="bring-name">${esc(r.name)}</span>
       </button>`;
   });
   items.push(`
       <button class="bring bring-add" data-action="edit-budgets" aria-label="${plan.budgets.length ? 'Edit budgets' : 'Set budgets'}">
         <span class="bring-ring"><span class="bring-icon">${ICONS.plus}</span></span>
+        <span class="bring-name">${plan.budgets.length ? 'Edit' : 'Set budgets'}</span>
       </button>`);
   return `<section class="brings" aria-label="Budgets">${items.join('')}</section>`;
 }
@@ -1072,33 +1074,6 @@ function monthNav() {
 
 const sectionTitle = (title, action = '') => `<h2 class="section-title"><span>${title}</span>${action}</h2>`;
 
-/** The editorial "left to spend" block: big serif number on the paper, no card (Home and Plan). */
-function planHero(plan, monthName, { split = true } = {}) {
-  const over = plan.left < 0;
-  const label = plan.mode === 'budget' ? 'Left to spend' : 'Left this month';
-  const sub = plan.mode === 'budget'
-    ? `of ${money(plan.total)} budgeted`
-    : `income ${money(plan.income)} − spending ${money(plan.expense)}`;
-  const perDay = over
-    ? `<span class="neg">Over by ${nb(-plan.left)}</span>`
-    : plan.daysLeft > 0 && plan.left > 0
-      ? `≈ <strong>${nb(plan.perDay)}</strong> a day · ${plan.daysLeft} day${plan.daysLeft === 1 ? '' : 's'} left`
-      : '';
-  return `
-    <section class="hero-block">
-      <p class="overline">${label} · ${esc(monthName)}</p>
-      <p class="display ${over ? 'neg' : ''}">${bigMoney(plan.left)}</p>
-      <p class="hero-sub">${esc(sub)}</p>
-      ${plan.total > 0 || plan.used > 0 ? bar(plan.fraction, `thick ${budgetClass(plan.fraction)}`) : ''}
-      ${perDay ? `<p class="hero-perday">${perDay}</p>` : ''}
-      ${split ? `
-      <div class="hero-split">
-        ${flowStat('+', 'Money in', nb(plan.income))}
-        ${flowStat('−', 'Money out', nb(plan.expense))}
-      </div>` : ''}
-    </section>`;
-}
-
 /** Progress ring for a goal (single series: the number in the middle names it, no legend needed). */
 function ring(fraction, cls = '') {
   const pct = Math.round(fraction * 100);
@@ -1198,22 +1173,31 @@ function spendChart(baseTxs, cycle, dueOut) {
     </section>`;
 }
 
+/**
+ * Recurring items still to come before the next payday (only for the current month; a past month has none):
+ * {count, out: default-currency spending still scheduled}.
+ */
+function scheduledFor(year, month) {
+  const now = periodOf(new Date());
+  if (year !== now.year || month !== now.month) return { count: 0, out: 0 };
+  const end = periodBounds(year, month).end;
+  let count = 0;
+  let out = 0;
+  for (const item of recurringItems().filter((r) => r.active)) {
+    const dates = occurrences(item, end);
+    count += dates.length;
+    if (item.type === EXPENSE && isBase(walletOf(item.wallet))) out += dates.length * item.amount;
+  }
+  return { count, out };
+}
+
 function renderHome() {
   const { txs, baseTxs } = computed();
   const now = new Date();
   const cycle = periodOf(now);
   const monthTxs = inMonth(baseTxs, cycle.year, cycle.month);
   const plan = monthPlan(state.data.budgets, monthTxs, cycle.year, cycle.month, now);
-
-  // Recurring items still to come before the next payday
-  const end = periodBounds(cycle.year, cycle.month).end;
-  let dueCount = 0;
-  let dueOut = 0;
-  for (const item of recurringItems().filter((r) => r.active)) {
-    const dates = occurrences(item, end);
-    dueCount += dates.length;
-    if (item.type === EXPENSE && isBase(walletOf(item.wallet))) dueOut += dates.length * item.amount;
-  }
+  const { count: dueCount, out: dueOut } = scheduledFor(cycle.year, cycle.month);
   const scheduled = dueCount
     ? `<button class="card scheduled" data-action="open-view" data-view="recurring">
         <span class="scheduled-ico">${ICONS.repeat}</span>
@@ -1233,6 +1217,105 @@ function renderHome() {
     <section class="gap-xl">
       ${sectionTitle('Recent', '<button class="link" data-action="open-view" data-view="transactions">See all</button>')}
       ${txs.length ? txListByDay(txs, { limit: 5, showMore: false, hideSub: true }) : '<p class="empty">No transactions yet. Tap <strong>+</strong> to add one.</p>'}
+    </section>`;
+}
+
+const NW_RANGES = {
+  '7d': { label: '7D', name: 'Last 7 days, day by day' },
+  '2m': { label: '2M', name: 'Last 2 months, week by week' },
+  '6m': { label: '6M', name: 'Last 6 months, month by month' },
+  custom: { label: 'Custom', name: 'Your own dates' },
+};
+state.nwRange = '7d';
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const SHORT_DAY = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+/**
+ * The ends of the periods to plot for a range, oldest first (each is "the moment that day ends"):
+ * 7D = each of the last 7 days, 2M = every 7 days for 9 weeks, 6M = the end of each of the last 6 months
+ * (pay cycles when you set a payday), the last point always being now. Custom picks days, weeks or months
+ * by length.
+ */
+function worthPoints(range, now = new Date()) {
+  const endOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = (n, step, last) => Array.from({ length: n }, (_, i) => new Date(last.getFullYear(), last.getMonth(), last.getDate() - (n - 1 - i) * step));
+  if (range === '7d') return days(7, 1, today).map((d) => ({ at: endOf(d), label: d.toLocaleDateString('en-GB', { weekday: 'short' }), long: d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) }));
+  if (range === '2m') return days(9, 7, today).map((d) => ({ at: endOf(d), label: SHORT_DAY(d), long: `Week to ${SHORT_DAY(d)}` }));
+  if (range === '6m') {
+    const cur = periodOf(now);
+    return Array.from({ length: 6 }, (_, i) => {
+      const m = new Date(cur.year, cur.month - (5 - i), 1);
+      const end = i === 5 ? endOf(today) : periodBounds(m.getFullYear(), m.getMonth()).end;
+      return { at: end, label: m.toLocaleDateString('en-GB', { month: 'short' }), long: i === 5 ? `${monthLabel(m.getFullYear(), m.getMonth())} (so far)` : `End of ${monthLabel(m.getFullYear(), m.getMonth())}` };
+    });
+  }
+  // custom: from–to, at most 12 points
+  const from = new Date(`${state.nwFrom}T00:00`);
+  const to = new Date(`${state.nwTo}T00:00`);
+  if (!(from <= to)) return [];
+  const span = Math.round((to - from) / 86400000) + 1;
+  const step = span <= 14 ? 1 : span <= 98 ? 7 : Math.ceil(span / 12);
+  const n = Math.min(14, Math.floor((span - 1) / step) + 1);
+  return days(n, step, to).map((d) => ({ at: endOf(d), label: SHORT_DAY(d), long: step === 1 ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : `${step === 7 ? 'Week' : `${step} days`} to ${SHORT_DAY(d)} ${d.getFullYear()}` }));
+}
+
+/** Net worth (default-currency wallets) at the end of each point: opening balances plus every entry up to then. */
+function worthSeries(points) {
+  const { txs } = computed();
+  const base = new Set((state.data.wallets || []).filter(isBase).map((w) => w.name));
+  const opening = (state.data.wallets || []).filter(isBase).reduce((sum, w) => sum + (Number(w.openingBalance) || 0), 0);
+  const effect = (t) => {
+    if (t.type === INCOME) return base.has(t.wallet) ? t.amount : 0;
+    if (t.type === EXPENSE) return base.has(t.wallet) ? -t.amount : 0;
+    return (base.has(t.toWallet) ? t.amount : 0) - (base.has(t.wallet) ? t.amount : 0);
+  };
+  const sorted = [...txs].sort((a, b) => a.when - b.when);
+  let i = 0;
+  let value = opening;
+  return points.map((p) => {
+    while (i < sorted.length && sorted[i].when < p.at) value += effect(sorted[i++]);
+    return { ...p, value: Math.round(value * 100) / 100 };
+  });
+}
+
+/** Wallets: net worth over time, with 7D / 2M / 6M / custom ranges. */
+function worthChart(wallets) {
+  if (!wallets.length) return '';
+  const range = NW_RANGES[state.nwRange] ? state.nwRange : '7d';
+  if (!state.nwTo) state.nwTo = isoDay(new Date());
+  if (!state.nwFrom) state.nwFrom = isoDay(new Date(Date.now() - 30 * 86400000));
+  const tabs = Object.entries(NW_RANGES).map(([key, r]) => `<button role="tab" type="button" class="seg ${key === range ? 'active' : ''}" data-action="nw-range" data-range="${key}" aria-selected="${key === range}" aria-label="${r.name}">${r.label}</button>`).join('');
+  const custom = range === 'custom' ? `
+      <div class="nw-dates">
+        <label>From <input type="date" data-nw-date="from" value="${state.nwFrom}" max="${isoDay(new Date())}"></label>
+        <label>To <input type="date" data-nw-date="to" value="${state.nwTo}" max="${isoDay(new Date())}"></label>
+      </div>` : '';
+  let body;
+  if (state.data.partial) {
+    body = '<p class="muted small nw-wait">The chart appears once older entries have loaded…</p>';
+  } else {
+    const series = worthSeries(worthPoints(range));
+    if (!series.length) {
+      body = '<p class="muted small nw-wait">Choose a start date before the end date.</p>';
+    } else {
+      const first = series[0].value;
+      const last = series[series.length - 1].value;
+      const change = last - first;
+      body = `
+      <div class="nw-head">
+        <strong class="worth-net ${last < 0 ? 'neg' : ''}">${bigMoney(last)}</strong>
+        <span class="nw-change ${change < 0 ? 'neg' : change > 0 ? 'pos' : 'muted'}">${change > 0 ? '▲ +' : change < 0 ? '▼ −' : ''}${nb(Math.abs(change))} <span class="muted">${esc(range === 'custom' ? 'in this range' : `in ${NW_RANGES[range].name.split(',')[0].toLowerCase()}`)}</span></span>
+      </div>
+      <div class="nw-chart">${lineChart(series, money)}</div>`;
+    }
+  }
+  return `
+    <section class="card worth-card" aria-label="Net worth over time">
+      <div class="nw-top"><span class="muted small">Net worth</span></div>
+      <div class="segmented four nw-tabs" role="tablist" aria-label="Range">${tabs}</div>
+      ${custom}
+      ${body}
     </section>`;
 }
 
@@ -1282,18 +1365,10 @@ function pickStackCard(card) {
 }
 
 function renderWallets() {
-  const { balances, baseBalances } = computed();
+  const { balances } = computed();
   const wallets = state.data.wallets || [];
-  const worth = netWorth(baseBalances);
-  const total = worth.assets + worth.debts;
 
-  const summary = `
-    <section class="card worth-card" aria-label="Net worth">
-      <span class="muted small">Net worth</span>
-      <strong class="worth-net ${worth.net < 0 ? 'neg' : ''}">${bigMoney(worth.net)}</strong>
-      ${total > 0 ? `<div class="worth-bar" aria-hidden="true"><span class="pos" style="flex-grow:${worth.assets}"></span><span class="neg" style="flex-grow:${worth.debts}"></span></div>` : ''}
-      <div class="worth-lines"><span>Assets <strong>${nb(worth.assets)}</strong></span><span>Debts <strong>${nb(worth.debts)}</strong></span></div>
-    </section>`;
+  const summary = worthChart(wallets);
 
   let list;
   if (state.reorder) {
@@ -1419,6 +1494,15 @@ function renderPlan() {
   return planSwitch() + (state.plan === 'goals' ? renderGoals() : renderBudgets());
 }
 
+const BUDGET_SORT_KEY = 'expense-tracker.budget-sort';
+state.budgetSort = storage.get(BUDGET_SORT_KEY) || 'high';
+const BUDGET_SORTS = {
+  high: { label: 'Spent: highest first', compare: (a, b) => b.spent - a.spent },
+  low: { label: 'Spent: lowest first', compare: (a, b) => a.spent - b.spent },
+  used: { label: 'Most of the budget used', compare: (a, b) => b.fraction - a.fraction },
+  name: { label: 'Name (A–Z)', compare: (a, b) => a.category.localeCompare(b.category) },
+};
+
 function renderBudgets() {
   const { baseTxs: txs } = computed();
   const { year, month } = state.month;
@@ -1433,12 +1517,28 @@ function renderBudgets() {
         <button class="btn-primary" data-action="edit-budgets">Set budgets</button>
       </section>`;
   }
-  const sorted = [...plan.budgets].sort((a, b) => b.fraction - a.fraction);
+  const order = BUDGET_SORTS[state.budgetSort] ? state.budgetSort : 'high';
+  const sorted = [...plan.budgets].sort(BUDGET_SORTS[order].compare);
+  const over = plan.left < 0;
+  const centre = over
+    ? `<span class="rc-kicker">Over by</span><strong class="rc-big neg">${nb(-plan.left)}</strong><span class="rc-sub">of ${nb(plan.total)}</span>`
+    : `<span class="rc-kicker">Available</span><strong class="rc-big">${nb(plan.left)}</strong><span class="rc-sub">of ${nb(plan.total)}</span>`;
+  const parts = sorted.map((b) => ({ name: b.category, value: b.spent, colour: categoryColour(b.category) }));
+  if (!over) parts.push({ name: 'Available', value: plan.left, colour: 'var(--bar-bg)' });
+  const perDay = !over && plan.daysLeft > 0 && plan.left > 0
+    ? `≈ <strong>${nb(plan.perDay)}</strong> a day · ${plan.daysLeft} day${plan.daysLeft === 1 ? '' : 's'} left`
+    : '';
   return `
     ${monthNav()}
-    ${planHero(plan, monthLabel(year, month).split(' ')[0], { split: false })}
+    <section class="card budget-chart" aria-label="Budget: spent and available">
+      <div class="budget-chart-head"><span class="muted small">Spent ${nb(plan.used)} of ${nb(plan.total)}</span>${perDay ? `<span class="muted small">${perDay}</span>` : ''}</div>
+      ${ringChart({ parts, centre, label: 'Budget spent by category and still available', money })}
+    </section>
     <section class="gap-lg">
       ${sectionTitle('By category', '<button class="link" data-action="edit-budgets">Edit</button>')}
+      <label class="sort-pill"><span class="muted small">Sort</span>
+        <select data-budget-sort>${Object.entries(BUDGET_SORTS).map(([key, s]) => `<option value="${key}" ${key === order ? 'selected' : ''}>${s.label}</option>`).join('')}</select>${ICONS.caret}
+      </label>
       <div class="card bud-card">
         <div class="bud-head"><span>Categories</span><span>Spent / Budget</span></div>
         <ul class="bud-list">${sorted.map((b) => budgetRow(b, plan)).join('')}</ul>
@@ -1540,21 +1640,27 @@ function renderReports() {
 
   const incomeList = categoryList(INCOME);
   const hasFlow = flow.some((m) => m.income || m.expense);
+  const due = scheduledFor(year, month);
+  const pieParts = parts.map((p) => ({ name: p.name, value: p.total, slot: p.slot }));
+  if (due.out > 0) pieParts.push({ name: 'Scheduled', value: due.out, slot: 'due', hatched: true });
+  const pie = pieParts.length ? ringChart({
+    parts: pieParts,
+    centre: `<span class="rc-kicker">Spent</span><strong class="rc-big">${nb(totals.expense)}</strong>${due.out ? `<span class="rc-sub">+ ${nb(due.out)} scheduled</span>` : ''}`,
+    label: 'Spending by category' + (due.out ? ', with what is still scheduled this month' : ''),
+    money,
+  }) : '';
   return `
     ${monthNav()}
-    <section class="hero-block report-hero">
-      <p class="overline">Net this month</p>
-      <p class="display ${totals.net < 0 ? 'neg' : ''}">${bigMoney(totals.net)}</p>
-      <div class="hero-split">
-        ${flowStat('+', 'Income', nb(totals.income))}
-        <div class="stat">${flowStat('−', 'Spending', nb(totals.expense))}${delta}</div>
+    ${pie ? `<section class="card report-pie" aria-label="Spending by category">${pie}
+      <div class="report-flow">
+        <span class="pos">+${nb(totals.income)}</span><span class="neg">−${nb(totals.expense)}</span><span class="${totals.net < 0 ? 'neg' : ''}">Net ${totals.net < 0 ? '−' : ''}${nb(Math.abs(totals.net))}</span>
       </div>
-    </section>
+      ${delta ? `<p class="report-delta">${delta}</p>` : ''}
+    </section>` : ''}
     ${monthTxs.length ? '' : '<p class="empty">No transactions in this month.</p>'}
     ${parts.length ? `
       <section class="gap-lg">
         ${sectionTitle('Where it went')}
-        <div class="card chart-card">${segmentedBar(parts, money)}</div>
         <ul class="card list cats">${categoryList(EXPENSE)}</ul>
       </section>` : ''}
     ${tiles}
@@ -2125,6 +2231,13 @@ app.addEventListener('click', async (event) => {
   } else if (action === 'open-filters-home') {
     openView('transactions');
     openFilters();
+  } else if (action === 'nw-range') {
+    state.nwRange = target.dataset.range;
+    render();
+  } else if (action === 'lc-point') {
+    const chart = target.closest('.nw-chart');
+    chart.querySelectorAll('.lc-dot').forEach((dot) => dot.classList.toggle('on', dot.dataset.i === target.dataset.i));
+    chart.querySelector('.lc-readout').textContent = target.dataset.text;
   } else if (action === 'stack-card') {
     pickStackCard(target);
   } else if (action === 'toggle-amounts') {
@@ -2249,6 +2362,8 @@ app.addEventListener('pointerout', (event) => {
 app.addEventListener('change', (event) => {
   const el = event.target;
   if (el.dataset && 'overviewPeriod' in el.dataset) { state.overviewPeriod = el.value; render(); return; }
+  if (el.dataset && 'budgetSort' in el.dataset) { state.budgetSort = el.value; storage.set(BUDGET_SORT_KEY, el.value); render(); return; }
+  if (el.dataset?.nwDate && el.value) { state[el.dataset.nwDate === 'from' ? 'nwFrom' : 'nwTo'] = el.value; render(); return; }
   if (el.dataset?.notify) setNotifyPref(el.dataset.notify, el.checked);
   else if (el.dataset?.notifyTime) setNotifyPref(el.dataset.notifyTime, el.value || DEFAULT_PREFS[el.dataset.notifyTime]);
 });
