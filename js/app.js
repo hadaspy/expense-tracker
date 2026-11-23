@@ -25,7 +25,7 @@ import { openWalletSheet } from './wallets.js';
 import { ICONS, autoCategoryColour, autoCategoryIcon, categoryColour, categoryIcon, categoryStyle, esc, highlight, icon, reducedMotion, setCategoryStyles } from './ui.js';
 
 const ADJUST_CATEGORY = 'Balance adjustment'; // same name as in the sheet script
-const APP_VERSION = '5.7.0';
+const APP_VERSION = '5.7.1';
 const KEYS = { settings: 'expense-tracker.settings', cache: 'expense-tracker.cache', appearance: 'expense-tracker.appearance', notify: 'expense-tracker.notifications', outbox: 'expense-tracker.outbox', name: 'expense-tracker.name' };
 const REFRESH_AFTER_MS = 60 * 1000; // refresh when reopening the app after a minute
 const TABS = ['home', 'wallets', 'budgets', 'reports', 'more'];
@@ -1311,11 +1311,11 @@ function worthChart(wallets) {
     }
   }
   return `
-    <section class="card worth-card" aria-label="Net worth over time">
+    <section class="worth-card" aria-label="Net worth over time">
       <div class="nw-top"><span class="muted small">Net worth</span></div>
+      ${body}
       <div class="segmented four nw-tabs" role="tablist" aria-label="Range">${tabs}</div>
       ${custom}
-      ${body}
     </section>`;
 }
 
@@ -1497,10 +1497,10 @@ function renderPlan() {
 const BUDGET_SORT_KEY = 'expense-tracker.budget-sort';
 state.budgetSort = storage.get(BUDGET_SORT_KEY) || 'high';
 const BUDGET_SORTS = {
-  high: { label: 'Spent: highest first', compare: (a, b) => b.spent - a.spent },
-  low: { label: 'Spent: lowest first', compare: (a, b) => a.spent - b.spent },
-  used: { label: 'Most of the budget used', compare: (a, b) => b.fraction - a.fraction },
-  name: { label: 'Name (A–Z)', compare: (a, b) => a.category.localeCompare(b.category) },
+  high: { label: 'Highest spent', compare: (a, b) => b.spent - a.spent },
+  budget: { label: 'Highest budget', compare: (a, b) => b.limit - a.limit || b.spent - a.spent },
+  used: { label: 'Most used (%)', compare: (a, b) => b.fraction - a.fraction },
+  name: { label: 'Name A–Z', compare: (a, b) => a.category.localeCompare(b.category) },
 };
 
 function renderBudgets() {
@@ -1536,11 +1536,13 @@ function renderBudgets() {
     </section>
     <section class="gap-lg">
       ${sectionTitle('By category', '<button class="link" data-action="edit-budgets">Edit</button>')}
-      <label class="sort-pill"><span class="muted small">Sort</span>
-        <select data-budget-sort>${Object.entries(BUDGET_SORTS).map(([key, s]) => `<option value="${key}" ${key === order ? 'selected' : ''}>${s.label}</option>`).join('')}</select>${ICONS.caret}
-      </label>
       <div class="card bud-card">
-        <div class="bud-head"><span>Categories</span><span>Spent / Budget</span></div>
+        <div class="bud-head">
+          <label class="sort-by"><span>Sorted by</span>
+            <span class="sort-pick"><select data-budget-sort aria-label="Sort categories by">${Object.entries(BUDGET_SORTS).map(([key, s]) => `<option value="${key}" ${key === order ? 'selected' : ''}>${s.label}</option>`).join('')}</select>${ICONS.caret}</span>
+          </label>
+          <span>Spent / Budget</span>
+        </div>
         <ul class="bud-list">${sorted.map((b) => budgetRow(b, plan)).join('')}</ul>
       </div>
     </section>

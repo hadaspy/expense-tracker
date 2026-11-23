@@ -1448,7 +1448,7 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 
 .sc-swatch.due { box-sizing: border-box; border: 1px solid var(--accent); background: repeating-linear-gradient(135deg, var(--accent) 0 1.5px, transparent 1.5px 4px); }
 
 /* ---------- Wallets: net worth and stacked cards ---------- */
-.worth-card { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; padding: 18px; }
+.worth-card { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; padding: 0 2px 22px; border-bottom: 1px solid var(--line); }
 .worth-net { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .wstack { container-type: inline-size; margin-bottom: 8px; }
 .wstack-cards {
@@ -1500,16 +1500,18 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 
 .report-flow { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .report-delta { margin: 8px 0 0; text-align: center; }
 .report-delta .delta { font-size: 12px; font-weight: 600; }
-.sort-pill { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 40px; margin: 0 0 10px; padding-left: 14px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow); }
-.sort-pill select { appearance: none; -webkit-appearance: none; height: 40px; padding: 0 34px 0 0; border: 0; background: transparent; color: var(--text); font: 500 14px/1 var(--sans); }
-.sort-pill svg { position: absolute; right: 12px; width: 15px; height: 15px; pointer-events: none; }
+.bud-head { align-items: center; }
+.sort-by { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.sort-pick { position: relative; display: inline-flex; align-items: center; }
+.sort-pick select { appearance: none; -webkit-appearance: none; height: 36px; max-width: 46vw; padding: 0 26px 0 10px; border: 0; border-radius: 18px; background: var(--accent-soft); color: var(--accent-text); font: 600 13.5px/1 var(--sans); text-overflow: ellipsis; }
+.sort-pick svg { position: absolute; right: 9px; width: 13px; height: 13px; color: var(--accent-text); pointer-events: none; }
 
 /* ---------- Wallets: net worth over time ---------- */
-.segmented.four { grid-template-columns: repeat(4, 1fr); margin: 10px 0 0; }
+.segmented.four { grid-template-columns: repeat(4, 1fr); margin: 14px 0 0; }
 .nw-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
 .nw-dates label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .nw-dates input { width: 100%; min-width: 0; height: 42px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--input); color: var(--text); font: 500 16px/1 var(--sans); }
-.nw-head { display: flex; flex-direction: column; gap: 2px; margin-top: 14px; }
+.nw-head { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
 .nw-change { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .nw-change .muted { font-weight: 500; }
 .nw-chart { margin-top: 8px; }
@@ -1517,7 +1519,7 @@ input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 
 .lc-svg { width: 100%; height: auto; display: block; overflow: visible; }
 .lc-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .lc-area { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
-.lc-dot { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
+.lc-dot { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
 .lc-dot.on { fill: var(--accent); }
 .lc-hit { fill: transparent; cursor: pointer; outline: none; }
 .lc-hit:focus-visible { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
