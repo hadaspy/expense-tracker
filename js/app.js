@@ -2,9 +2,9 @@
 // The API URL and key are stored only on this device (localStorage), never in these files.
 import {
   EMPTY_FILTERS, EXPENSE, FREQUENCY_NAMES, INCOME, RANGES, TRANSFER,
-  activeFilterCount, byCategory, cashFlow, categorySlots, compactNumber, niceMax, dayLabel, filterTransactions, formatDateTime, formatMoney, splitNumber,
+  activeFilterCount, byCategory, cashFlow, categorySlots, compactNumber, niceMax, dayLabel, filterTransactions, formatDateTime, formatMoney, formatNumber, splitNumber,
   goalProgress, groupByCurrency, inMonth, isBaseWallet, isCustomCycle, monthInsights, monthLabel, monthPlan, monthTotals,
-  occurrences, periodBounds, periodOf, periodRange, prepareTransactions, rangeBounds, setPayCycle, spendingParts, summarize,
+  occurrences, periodBounds, periodDays, periodOf, periodRange, prepareTransactions, rangeBounds, setPayCycle, spendingParts, summarize,
   timeAgo, toCsv, walletBalances, walletFlow,
 } from './calc.js';
 import { openBalanceSheet } from './balance.js';
@@ -25,7 +25,7 @@ import { openWalletSheet } from './wallets.js';
 import { ICONS, autoCategoryColour, autoCategoryIcon, categoryColour, categoryIcon, categoryStyle, esc, highlight, icon, reducedMotion, setCategoryStyles } from './ui.js';
 
 const ADJUST_CATEGORY = 'Balance adjustment'; // same name as in the sheet script
-const APP_VERSION = '5.7.1';
+const APP_VERSION = '5.8.0';
 const KEYS = { settings: 'expense-tracker.settings', cache: 'expense-tracker.cache', appearance: 'expense-tracker.appearance', notify: 'expense-tracker.notifications', outbox: 'expense-tracker.outbox', name: 'expense-tracker.name' };
 const REFRESH_AFTER_MS = 60 * 1000; // refresh when reopening the app after a minute
 const TABS = ['home', 'wallets', 'budgets', 'reports', 'more'];
@@ -952,7 +952,7 @@ function budgetRings(plan, monthTxs) {
     const pct = Math.round(r.fraction * 100);
     const fill = Math.max(0, Math.min(100, pct));
     return `
-      <button class="bring" data-action="plan" data-plan="budgets" aria-label="${esc(r.name)}: ${pct}%${plan.budgets.length ? ' of budget' : ' of spending'}">
+      <button class="bring" data-action="open-budget" data-name="${esc(r.name)}" aria-label="${esc(r.name)}: ${pct}%${plan.budgets.length ? ' of budget' : ' of spending'}">
         <span class="bring-ring ${plan.budgets.length && r.fraction > 1 ? 'neg' : ''}" style="--cat:${categoryColour(r.name)}">
           <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="bring-track" cx="32" cy="32" r="29" pathLength="100"/><circle class="bring-fill" cx="32" cy="32" r="29" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${100 - fill}"/></svg>
           <span class="bring-icon">${categoryIcon(r.name)}</span>
@@ -1047,7 +1047,7 @@ function budgetRow(b, plan) {
   const over = b.fraction > 1;
   const pace = Math.round(plan.elapsed * 100);
   return `
-    <li class="bud-row ${over ? 'over' : ''}" style="--cat:${categoryColour(b.category)}" aria-label="${esc(b.category)}: ${esc(money(b.spent))} of ${esc(money(b.limit))}${over ? ', over budget' : ''}">
+    <li><button class="bud-row ${over ? 'over' : ''}" style="--cat:${categoryColour(b.category)}" data-action="open-budget" data-name="${esc(b.category)}" aria-label="${esc(b.category)}: ${esc(money(b.spent))} of ${esc(money(b.limit))}${over ? ', over budget' : ''}. Open details">
       <span class="bud-icon">${categoryIcon(b.category)}</span>
       <span class="bud-mid">
         <span class="bud-name">${esc(b.category)}</span>
@@ -1057,7 +1057,7 @@ function budgetRow(b, plan) {
         <strong class="${over ? 'neg' : ''}">${nb(b.spent)}</strong>
         <span class="muted">of ${esc(formatMoney(b.limit, { decimals: decimals() }))}</span>
       </span>
-    </li>`;
+    </button></li>`;
 }
 
 function monthNav() {
@@ -1494,6 +1494,133 @@ function renderPlan() {
   return planSwitch() + (state.plan === 'goals' ? renderGoals() : renderBudgets());
 }
 
+const digitsOf = (text) => { const d = String(text ?? '').replace(/[^\d]/g, ''); return d ? Number(d) : 0; };
+const $input = (selector) => app.querySelector(selector);
+
+/**
+ * One budget category, for the month picked on Budgets: spent against the limit (with where you'd be at an even
+ * pace), the limit to edit or remove, a ring of spending by subcategory, the last 6 months against the limit,
+ * a few numbers, and the month's entries.
+ */
+function renderBudget(name) {
+  const { baseTxs } = computed();
+  const { year, month } = state.month;
+  const limit = Number(state.data.budgets?.[name]) || 0;
+  const mine = (txs) => txs.filter((t) => t.type === EXPENSE && t.category === name);
+  const entries = mine(inMonth(baseTxs, year, month));
+  const spent = entries.reduce((sum, t) => sum + t.amount, 0);
+  const plan = monthPlan(limit ? { [name]: limit } : {}, entries, year, month, new Date());
+  const colour = categoryColour(name);
+  const fraction = limit ? spent / limit : 0;
+  const over = limit > 0 && spent > limit;
+  const left = limit - spent;
+
+  // ---- summary ----
+  const status = !limit
+    ? '<span class="muted">No budget set for this category yet.</span>'
+    : over
+      ? `<span class="neg">Over by ${nb(-left)}</span>`
+      : plan.daysLeft > 0
+        ? `${nb(left)} left · ≈ <strong>${nb(left / plan.daysLeft)}</strong> a day for ${plan.daysLeft} day${plan.daysLeft === 1 ? '' : 's'}`
+        : `${nb(left)} left`;
+  const pace = Math.round(plan.elapsed * 100);
+  const summary = `
+    <section class="card bdet-sum ${over ? 'over' : ''}" style="--cat:${colour}">
+      <div class="bdet-top">
+        <span class="bud-icon">${categoryIcon(name)}</span>
+        <span class="bdet-amounts"><strong class="${over ? 'neg' : ''}">${nb(spent)}</strong><span class="muted">${limit ? `of ${nb(limit)} budgeted` : 'spent'}</span></span>
+        ${limit ? `<span class="bdet-pct ${budgetClass(fraction)}">${Math.round(fraction * 100)}%</span>` : ''}
+      </div>
+      ${limit ? `<span class="bud-bar bdet-bar"><span class="bud-fill" style="width:${Math.max(0, Math.min(100, fraction * 100)).toFixed(1)}%"></span>${plan.elapsed > 0 && plan.elapsed < 1 ? `<span class="bud-pace" style="left:${pace}%" title="Where an even pace would be"></span>` : ''}</span>` : ''}
+      <p class="bdet-status">${status}</p>
+      ${limit && plan.elapsed > 0 && plan.elapsed < 1 ? '<p class="muted small bdet-legend"><span class="bdet-dot"></span>where you\'d be at an even pace</p>' : ''}
+    </section>`;
+
+  // ---- edit ----
+  const edit = `
+    <section class="card bdet-edit">
+      <label class="field-label" for="bdet-limit">Monthly budget${currency() ? ` (${esc(currency())})` : ''}</label>
+      <div class="bdet-edit-row">
+        <input id="bdet-limit" class="note-input" data-budget-limit inputmode="numeric" placeholder="0" value="${limit ? esc(formatNumber(limit)) : ''}">
+        <button class="btn-primary bdet-save" data-action="budget-save">${limit ? 'Save' : 'Set budget'}</button>
+      </div>
+      ${limit ? '<button class="link danger bdet-remove" data-action="budget-remove">Remove this budget</button>' : ''}
+    </section>`;
+
+  // ---- breakdown by subcategory (colours follow the subcategory's place in the Categories tab) ----
+  const subsOrder = state.data.categories?.Expense?.[name] || [];
+  const bySub = new Map();
+  for (const t of entries) {
+    const key = t.subcategory || '';
+    bySub.set(key, (bySub.get(key) || 0) + t.amount);
+  }
+  const subParts = [...bySub].sort((a, b) => b[1] - a[1]).map(([sub, value]) => {
+    const i = subsOrder.indexOf(sub);
+    return { name: sub || 'No subcategory', value, slot: sub && i >= 0 && i < 7 ? i + 1 : 0 };
+  });
+  const breakdown = spent > 0 ? `
+    <section class="gap-lg">
+      ${sectionTitle('Breakdown')}
+      <div class="card bdet-chart">${ringChart({
+        parts: subParts,
+        centre: `<span class="rc-kicker">${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}</span><strong class="rc-big">${nb(spent)}</strong>`,
+        label: `${name} by subcategory`,
+        money,
+      })}</div>
+    </section>` : '';
+
+  // ---- last 6 months against the limit ----
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(year, month - (5 - i), 1);
+    const total = mine(inMonth(baseTxs, d.getFullYear(), d.getMonth())).reduce((sum, t) => sum + t.amount, 0);
+    return { year: d.getFullYear(), month: d.getMonth(), total };
+  });
+  const top = niceMax(Math.max(1, limit, ...months.map((m) => m.total)) * 1.15); // headroom so the budget line never sits on the edge
+  const h = (v) => `${((v / top) * 100).toFixed(2)}%`;
+  const avg6 = months.reduce((sum, m) => sum + m.total, 0) / months.filter((m) => m.total > 0).length || 0;
+  const history = months.some((m) => m.total) ? `
+    <section class="gap-lg">
+      ${sectionTitle('Last 6 months')}
+      <div class="card spend-chart bdet-hist">
+        <span class="muted small">Average ${nb(avg6)} a month${limit ? ` · budget ${nb(limit)}` : ''}</span>
+        <div class="sc-plot">
+          <span class="sc-grid" aria-hidden="true"></span>
+          ${limit ? `<span class="bdet-limit" style="bottom:calc(22px + (100% - 22px) * ${(limit / top).toFixed(4)})" aria-hidden="true"></span>` : ''}
+          ${months.map((m, i) => {
+            const label = `${MONTH_SHORT[m.month]} ${m.year}: spent ${money(m.total)}${limit ? ` of ${money(limit)}` : ''}`;
+            return `<div class="sc-col ${i === 5 ? 'current' : ''}" role="img" aria-label="${esc(label)}" title="${esc(label)}">
+              <div class="sc-stack">${i === 5 ? `<span class="sc-val">${esc(compactNumber(m.total))}</span>` : ''}<span class="sc-bar ${limit && m.total > limit ? 'over' : ''}" style="height:${h(m.total)}"></span></div>
+              <span class="sc-month">${MONTH_SHORT[m.month]}</span></div>`;
+          }).join('')}
+        </div>
+        <ul class="legend"><li><span class="swatch sc-swatch"></span>Spent</li>${limit ? '<li><span class="swatch bdet-limit-swatch"></span>Budget</li>' : ''}${limit && months.some((m) => m.total > limit) ? '<li><span class="swatch" style="--slot:var(--neg)"></span>Over budget</li>' : ''}</ul>
+      </div>
+    </section>` : '';
+
+  // ---- numbers ----
+  const biggest = entries.reduce((b, t) => (!b || t.amount > b.amount ? t : b), null);
+  const daysIn = Math.max(1, Math.round(plan.elapsed * periodDays(year, month)) || periodDays(year, month));
+  const tiles = entries.length ? `
+    <section class="tiles gap-lg">
+      <div class="card tile"><span class="overline">Entries</span><strong class="serif tile-big">${entries.length}</strong></div>
+      <div class="card tile"><span class="overline">Average entry</span><strong class="serif tile-big">${nb(spent / entries.length)}</strong></div>
+      <div class="card tile"><span class="overline">Per day</span><strong class="serif tile-big">${nb(spent / daysIn)}</strong><span class="tile-sub">over ${daysIn} day${daysIn === 1 ? '' : 's'}</span></div>
+      <div class="card tile"><span class="overline">Biggest</span><strong class="serif tile-big">${nb(biggest.amount)}</strong><span class="tile-sub">${esc(biggest.note || biggest.subcategory || dayLabel(biggest.when, new Date()))}</span></div>
+    </section>` : '';
+
+  return `
+    ${monthNav()}
+    ${summary}
+    ${edit}
+    ${breakdown}
+    ${history}
+    ${tiles}
+    <section class="gap-xl">
+      ${sectionTitle('Entries', `<span class="muted small">${entries.length}</span>`)}
+      ${entries.length ? txListByDay(entries, { showMore: true }) : '<p class="empty">No entries in this category this month.</p>'}
+    </section>`;
+}
+
 const BUDGET_SORT_KEY = 'expense-tracker.budget-sort';
 state.budgetSort = storage.get(BUDGET_SORT_KEY) || 'high';
 const BUDGET_SORTS = {
@@ -1915,6 +2042,7 @@ function editName() {
 function titleText() {
   if (typeof state.view === 'string') return VIEW_TITLES[state.view];
   if (state.view?.wallet) return state.view.wallet;
+  if (state.view?.budget) return state.view.budget;
   return TAB_TITLES[state.tab];
 }
 
@@ -2012,6 +2140,7 @@ function mainHtml() {
       : '<p class="empty">Couldn\'t load your data yet. Check Settings, then tap refresh.</p>';
   }
   if (state.view?.wallet) return renderWallet(state.view.wallet);
+  if (state.view?.budget) return renderBudget(state.view.budget);
   if (state.view === 'transactions') return renderTransactions();
   if (state.view === 'recurring') return renderRecurring();
   if (state.tab === 'wallets') return renderWallets();
@@ -2203,6 +2332,21 @@ app.addEventListener('click', async (event) => {
     openEntry(Number(target.dataset.id));
   } else if (action === 'add') {
     openEntry();
+  } else if (action === 'open-budget') {
+    if (state.view === null && state.tab === 'home') state.month = periodOf(new Date()); // Home shows this month
+    openView({ budget: target.dataset.name });
+  } else if (action === 'budget-save') {
+    const name = state.view?.budget;
+    const limit = digitsOf($input('[data-budget-limit]')?.value);
+    if (!name) return;
+    if (!(limit > 0)) { toast('Enter the monthly limit'); return; }
+    saveBudgets({ ...(state.data.budgets || {}), [name]: limit });
+  } else if (action === 'budget-remove') {
+    const name = state.view?.budget;
+    if (!name || !confirm(`Remove the budget for ${name}? Its entries stay.`)) return;
+    const next = { ...(state.data.budgets || {}) };
+    delete next[name];
+    saveBudgets(next);
   } else if (action === 'edit-budgets') {
     openBudgets();
   } else if (action === 'toggle-theme') {
@@ -2371,6 +2515,11 @@ app.addEventListener('change', (event) => {
 });
 
 app.addEventListener('input', (event) => {
+  if (event.target.dataset?.budgetLimit !== undefined) { // keep the budget field grouped with dots as you type
+    const n = digitsOf(event.target.value);
+    event.target.value = n ? formatNumber(n) : '';
+    return;
+  }
   if (event.target.id !== 'search') return;
   state.search = event.target.value;
   state.limit = 100;
