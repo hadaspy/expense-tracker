@@ -1,7 +1,7 @@
 // WhatTheFund web app — reads and writes your Google Sheet through the Apps Script API.
 // The API URL and key are stored only on this device (localStorage), never in these files.
 import {
-  EMPTY_FILTERS, EXPENSE, FREQUENCY_NAMES, INCOME, RANGES, TRANSFER,
+  EMPTY_FILTERS, EXPENSE, FEE_CATEGORY, FREQUENCY_NAMES, INCOME, RANGES, TRANSFER,
   activeFilterCount, byCategory, cashFlow, categorySlots, compactNumber, niceMax, dayLabel, filterTransactions, formatDateTime, formatMoney, formatNumber, splitNumber,
   goalProgress, groupByCurrency, inMonth, isBaseWallet, isCustomCycle, monthInsights, monthLabel, monthPlan, monthTotals,
   occurrences, periodBounds, periodDays, periodOf, periodRange, prepareTransactions, rangeBounds, setPayCycle, spendingParts, summarize,
@@ -25,7 +25,7 @@ import { openWalletSheet } from './wallets.js';
 import { ICONS, autoCategoryColour, autoCategoryIcon, categoryColour, categoryIcon, categoryStyle, esc, highlight, icon, reducedMotion, setCategoryStyles } from './ui.js';
 
 const ADJUST_CATEGORY = 'Balance adjustment'; // same name as in the sheet script
-const APP_VERSION = '5.8.0';
+const APP_VERSION = '5.9.0';
 const KEYS = { settings: 'expense-tracker.settings', cache: 'expense-tracker.cache', appearance: 'expense-tracker.appearance', notify: 'expense-tracker.notifications', outbox: 'expense-tracker.outbox', name: 'expense-tracker.name' };
 const REFRESH_AFTER_MS = 60 * 1000; // refresh when reopening the app after a minute
 const TABS = ['home', 'wallets', 'budgets', 'reports', 'more'];
@@ -551,7 +551,8 @@ const applyLocal = (change) => setData({ transactions: change([...(state.data.tr
  * (which takes a second or two) finishes in the background. If it fails, the change is undone with a message.
  * A new entry has a temporary negative ID until Google answers with the real one.
  */
-async function saveTransaction(transaction, id = null) {
+async function saveTransaction(withFee, id = null) {
+  const { fee, ...transaction } = withFee;
   const list = () => [...(state.data.transactions || [])];
   if (id) {
     commit({
@@ -574,7 +575,26 @@ async function saveTransaction(transaction, id = null) {
     },
     onFail: () => applyLocal((txs) => txs.filter((t) => t.id !== temp)),
   });
-  toast(isDemo ? `Saved #${temp}` : 'Saved');
+  // BI-FAST / RTO: the bank's fee is its own expense from the same wallet, saved right after the transfer
+  if (fee) {
+    const feeTx = {
+      type: EXPENSE, amount: fee.amount, wallet: transaction.wallet, toWallet: '', category: FEE_CATEGORY, subcategory: fee.method,
+      note: `${fee.method} fee · to ${transaction.toWallet}`, date: transaction.date,
+    };
+    const feeTemp = isDemo ? temp + 1 : temp - 1;
+    if (isDemo) markSeen(feeTemp);
+    commit({
+      patch: { transactions: [...list(), { id: feeTemp, ...feeTx }] },
+      body: { action: 'add', transaction: feeTx, source: 'app' },
+      label: `${fee.method} fee not saved`,
+      onDone: (result) => {
+        markSeen(result.id);
+        applyLocal((txs) => txs.map((t) => (t.id === feeTemp ? { ...t, id: result.id } : t)));
+      },
+      onFail: () => applyLocal((txs) => txs.filter((t) => t.id !== feeTemp)),
+    });
+  }
+  toast(isDemo ? `Saved #${temp}${fee ? ` + ${fee.method} fee` : ''}` : fee ? `Saved, with the ${fee.method} fee` : 'Saved');
 }
 
 async function deleteTransaction(id) {

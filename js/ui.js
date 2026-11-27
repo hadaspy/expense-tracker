@@ -70,6 +70,7 @@ export const icon = (name, cls = '') =>
 // First match wins, so "Transport" is checked before "sport"
 const CATEGORY_RULES = [
   [/adjust/, 'scales'],
+  [/fee/, 'bank'],
   [/transfer/, 'arrows-left-right'],
   [/groc|supermarket/, 'shopping-cart'],
   [/coffee|cafe/, 'coffee'],

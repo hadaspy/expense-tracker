@@ -4,6 +4,11 @@
 export const EXPENSE = 'Expense';
 export const INCOME = 'Income';
 export const TRANSFER = 'Transfer';
+/** A transfer to someone else's account: the money leaves your wallets (lowers the balance, not counted as spending). */
+export const OUT_OF_WALLET = 'Out of wallet';
+/** Bank transfer methods and their fee in the default currency; a fee is saved as its own expense in FEE_CATEGORY. */
+export const TRANSFER_METHODS = [['free', 'Free', 0], ['BI-FAST', 'BI-FAST', 2500], ['RTO', 'RTO', 6000]];
+export const FEE_CATEGORY = 'Transfer fee';
 
 // Order of wallet groups in the overview; unknown types are listed after these
 export const WALLET_TYPES = ['Bank', 'Cash', 'E-wallet', 'Credit Card', 'Savings', 'Investment', 'Stock', 'Other'];
@@ -37,7 +42,7 @@ export function walletBalances(wallets, transactions) {
     else if (tx.type === INCOME) add(tx.wallet, tx.amount);
     else if (tx.type === TRANSFER) {
       add(tx.wallet, -tx.amount);
-      add(tx.toWallet, tx.amount);
+      if (tx.toWallet !== OUT_OF_WALLET) add(tx.toWallet, tx.amount);
     }
   }
   return balances;

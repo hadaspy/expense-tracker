@@ -1,7 +1,7 @@
 // The add/edit sheet: Expense · Income · Transfer switch, amount keypad, category grid,
 // wallet chips, Today / Yesterday / pick-a-date, note. Combines Spendee's "+" flow with
 // MoneyCoach's amount-first quick entry. Opens over the app; the app is not re-rendered meanwhile.
-import { EXPENSE, INCOME, TRANSFER, formatDateTime } from './calc.js';
+import { EXPENSE, INCOME, OUT_OF_WALLET, TRANSFER, TRANSFER_METHODS, formatDateTime } from './calc.js';
 import { ICONS, categoryIcon, esc, icon } from './ui.js';
 
 const LAST_KEY = 'expense-tracker.last-wallets';
@@ -62,6 +62,10 @@ export function openEntrySheet({ data, money, moneyFor = null, decimals = 0, tx 
         wallet: wallets.includes(last[EXPENSE]) ? last[EXPENSE] : wallets[0] || '',
         toWallet: '', day: recurring ? tomorrow : today, note: '',
       };
+  // Transfer method (new one-off transfers only): BI-FAST / RTO add their fee as a separate expense
+  state.method = TRANSFER_METHODS.some(([v]) => v === last.transferMethod) ? last.transferMethod : 'free';
+  const walletCurrency = (name) => ((data.wallets || []).find((w) => w.name === name) || {}).currency || '';
+  const canHaveFee = () => !tx && !recurring && state.type === TRANSFER && !walletCurrency(state.wallet);
   let busy = false;
   let error = '';
 
@@ -84,7 +88,7 @@ export function openEntrySheet({ data, money, moneyFor = null, decimals = 0, tx 
       state.category = '';
       state.subcategory = '';
       state.wallet = wallets.includes(last.transferFrom) ? last.transferFrom : state.wallet || wallets[0] || '';
-      const to = wallets.includes(last.transferTo) && last.transferTo !== state.wallet ? last.transferTo : '';
+      const to = (wallets.includes(last.transferTo) || last.transferTo === OUT_OF_WALLET) && last.transferTo !== state.wallet ? last.transferTo : '';
       state.toWallet = to || wallets.find((w) => w !== state.wallet) || '';
     } else {
       if (!categoriesFor(type)[state.category]) {
@@ -120,10 +124,20 @@ export function openEntrySheet({ data, money, moneyFor = null, decimals = 0, tx 
   }
 
   function walletChips(field, exclude = null) {
+    const outside = field === 'toWallet' ? chip(`${icon('hand-coins')} ${OUT_OF_WALLET}`, field, OUT_OF_WALLET, state[field] === OUT_OF_WALLET) : '';
     return `<div class="chip-row">${wallets
       .filter((w) => w !== exclude)
       .map((w) => chip(esc(w), field, w, state[field] === w))
-      .join('')}</div>`;
+      .join('')}${outside}</div>`;
+  }
+
+  function methodChips() {
+    if (!canHaveFee()) return '';
+    const fee = TRANSFER_METHODS.find(([v]) => v === state.method)?.[2] || 0;
+    return `
+      <p class="field-label">Method</p>
+      <div class="chip-row">${TRANSFER_METHODS.map(([v, name, cost]) => chip(cost ? `${name} · ${esc(money(cost))}` : name, 'method', v, state.method === v)).join('')}</div>
+      ${fee ? `<p class="muted small field-help">A ${esc(money(fee))} fee is added as a separate expense from ${esc(state.wallet)} (category "Transfer fee").</p>` : ''}`;
   }
 
   function categorySection() {
@@ -198,7 +212,7 @@ export function openEntrySheet({ data, money, moneyFor = null, decimals = 0, tx 
       <div class="amount-display ${state.type.toLowerCase()} ${state.amount ? '' : 'empty'}" aria-live="polite">${esc(shown(amountValue()))}</div>
       <div class="sheet-body">
         ${isTransfer
-          ? `<p class="field-label">From</p>${walletChips('wallet')}<p class="field-label">To</p>${walletChips('toWallet', state.wallet)}`
+          ? `<p class="field-label">From</p>${walletChips('wallet')}<p class="field-label">To</p>${walletChips('toWallet', state.wallet)}${state.toWallet === OUT_OF_WALLET ? '<p class="muted small field-help">The money leaves your wallets: it lowers the balance but isn\'t counted as spending.</p>' : ''}${methodChips()}`
           : `${categorySection()}<p class="field-label">${state.type === EXPENSE ? 'Paid from' : 'Received into'}</p>${walletChips('wallet')}`}
         ${dateSection()}
         <p class="field-label">Note</p>
@@ -248,9 +262,11 @@ export function openEntrySheet({ data, money, moneyFor = null, decimals = 0, tx 
       date: dateText(),
     };
     if (recurring) Object.assign(transaction, { frequency, nextDate: state.day });
+    const method = TRANSFER_METHODS.find(([v]) => v === state.method);
+    if (canHaveFee() && method && method[2] > 0) transaction.fee = { method: method[0], amount: method[2] };
     try {
       await onSave(transaction);
-      if (state.type === TRANSFER) Object.assign(last, { transferFrom: state.wallet, transferTo: state.toWallet });
+      if (state.type === TRANSFER) Object.assign(last, { transferFrom: state.wallet, transferTo: state.toWallet, ...(canHaveFee() ? { transferMethod: state.method } : {}) });
       else last[state.type] = state.wallet;
       saveLast(last);
       close();
@@ -306,6 +322,7 @@ export function openEntrySheet({ data, money, moneyFor = null, decimals = 0, tx 
       error = '';
       render();
     } else if (act === 'toWallet') { state.toWallet = v; error = ''; render(); }
+    else if (act === 'method') { state.method = v; render(); }
     else if (act === 'day') { state.day = v; render(); }
     else if (act === 'frequency') { frequency = v; render(); }
   });
